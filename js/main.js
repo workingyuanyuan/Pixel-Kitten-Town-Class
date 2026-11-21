@@ -752,8 +752,18 @@ async function switchClass(id) {
   setSaveState('已切換到 ' + id);
 }
 
+/* 抽籤：先收掉面板與提示，再交給 lottery.js 跑動畫 */
+function beginLottery() {
+  if (mapEditActive() || noteModalOpen() || appearanceEditorOpen()) return;
+  if (lotteryBusy() || !S.cats.length) return;
+  closePanel();
+  hideToast();
+  startLottery(S.cats, currentClassId());
+}
+
 function rebuildCats() {
   closePanel();
+  stopLottery();   // 舊的貓都換掉了，聚光燈不能再指著它們
   S.cats = createCats(S.data.students, S.map, S.bundle);
   // 重建之後貓的 drowsy 都是 false，要照 log 重新算一次，
   // 不然換班或重新載入檔案後，該打瞌睡的貓會站得好好的。
@@ -785,6 +795,7 @@ function frame(t) {
 
   updateCats(S.cats, dt, S.map);
   updatePanel(dt);
+  updateLottery(dt);
 
   // 地圖改過（編輯、換班、重新產生）就重組外圍的郊外
   if (S.viewOf !== S.map.overlays) layout();
@@ -827,7 +838,9 @@ function frame(t) {
   lctx.clearRect(0, 0, S.labels.width, S.labels.height);
   lctx.translate(S.labelOrigin.x, S.labelOrigin.y);
   // 字級至少是 CSS 的兩倍像素：瀏覽器放大時名字跟著變大，像素畫則維持銳利
+  drawLotteryUnder(lctx, S.scale, 2 * S.dpr);
   drawCatLabels(lctx, S.cats, S.scale, 2 * S.dpr);
+  drawLotteryOver(lctx, S.scale, 2 * S.dpr);
   drawEditorOverlay(lctx, S.scale);
 
   requestAnimationFrame(frame);
@@ -855,6 +868,9 @@ async function boot() {
     onUndoNote: (eventId) => undoNoteFor(eventId),
     onAppearance: saveAppearance,
     onToggleHelper: toggleHelper,
+  });
+  initLottery({
+    onPick: (cat) => { placePanelAwayFrom(cat); openPanel(cat); },
   });
   wireControls();
   buildClassGoal();
@@ -1009,7 +1025,11 @@ function wireControls() {
   });
 
   /* --- 滑鼠移到貓上時輕微高亮，並把游標換成手指 --- */
-  document.getElementById('btn-mapedit').addEventListener('click', () => setMapEdit(!mapEditActive()));
+  document.getElementById('btn-mapedit').addEventListener('click', () => {
+    stopLottery();
+    setMapEdit(!mapEditActive());
+  });
+  document.getElementById('btn-lottery').addEventListener('click', () => beginLottery());
 
   S.stage.addEventListener('contextmenu', (e) => { if (mapEditActive()) e.preventDefault(); });
   S.stage.addEventListener('pointerdown', (e) => { if (mapEditActive()) editPointerDown(e); });
@@ -1035,6 +1055,15 @@ function wireControls() {
   /* --- 點貓開面板。加分還要在面板上再按一次，所以誤觸不會改到分數。 --- */
   S.stage.addEventListener('click', (e) => {
     if (mapEditActive()) return;        // 編輯模式由 pointerdown 處理
+    if (lotteryActive()) {
+      // 聚光燈還在跳的時候不理會點擊；結果出來之後點抽中的貓開面板，點別處就收掉
+      if (lotteryBusy()) return;
+      const { x, y } = toMapCoords(e.clientX, e.clientY);
+      const hit = catAt(S.cats, x, y);
+      stopLottery();
+      if (hit) { placePanelAwayFrom(hit); openPanel(hit); }
+      return;
+    }
     const { x, y } = toMapCoords(e.clientX, e.clientY);
     const hit = catAt(S.cats, x, y);
     if (hit) { placePanelAwayFrom(hit); openPanel(hit); }
@@ -1068,6 +1097,16 @@ function wireControls() {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;  // 其他組合鍵不攔
+
+    if (lotteryActive()) {
+      if (e.key === 'Escape') { if (!lotteryBusy()) stopLottery(); e.preventDefault(); }
+      return;   // 抽籤時其他快捷鍵都停用；名字卡上的按鈕由瀏覽器自己處理 Enter/空白鍵
+    }
+    if ((e.key === 'l' || e.key === 'L') && !panelIsOpen()) {
+      beginLottery();
+      e.preventDefault();
+      return;
+    }
 
     if (e.key === 'Escape') {
       hideToast();

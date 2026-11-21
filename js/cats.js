@@ -211,6 +211,9 @@ function updateCats(cats, dt, mapData) {
     const target = xpProgress(cat.student.xp);
     cat.barShown += (target - cat.barShown) * Math.min(1, dt / 0.6 * 2.5);
 
+    // 抽籤抽中、名字卡還開著的時候站著不動（見 lottery.js）
+    if (cat.held) continue;
+
     if (cat.mode === 'walk') {
       const animal = animalDefinition(cat);
       let speed = animal ? animal.speed : 14;

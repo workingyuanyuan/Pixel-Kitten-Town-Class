@@ -36,6 +36,7 @@
     <button id="btn-reload" class="tbtn tbtn-icon" disabled title="重新載入檔案">↻</button>
     <button id="btn-mapedit" class="tbtn tbtn-icon" title="地圖編輯">✎</button>
     <button id="btn-weather" class="tbtn tbtn-icon" title="天氣">🌤️</button>
+    <button id="btn-lottery" class="tbtn tbtn-icon" title="抽籤：抽一位同學回答問題（L）" aria-label="抽籤">🎲</button>
 
     <span id="conn-light" class="light" title="尚未連接資料夾"></span>
 
@@ -160,6 +161,19 @@
   </div>
 </div>
 
+<!-- 抽籤結果。聚光燈落定後才出現，內容由 lottery.js 填入 -->
+<div id="lottery-card" hidden role="dialog" aria-labelledby="lottery-name" aria-live="polite">
+  <button id="lottery-close" type="button" title="關閉（Esc）" aria-label="關閉抽籤結果">×</button>
+  <div id="lottery-head">🎉 就是你了！</div>
+  <div id="lottery-seat"></div>
+  <div id="lottery-name"></div>
+  <div id="lottery-count"></div>
+  <div id="lottery-actions">
+    <button id="lottery-view" class="modal-btn modal-btn-grey" type="button">查看</button>
+    <button id="lottery-again" class="modal-btn modal-btn-main" type="button">🎲 再抽一次</button>
+  </div>
+</div>
+
 <div id="toast" hidden>
   <span id="toast-text"></span>
   <button id="toast-action" type="button">取消復原</button>
@@ -186,6 +200,7 @@
 <script src="js/panel.js?v=20261103"></script>
 <script src="js/appearance.js?v=20261103"></script>
 <script src="js/mapedit.js?v=20261103"></script>
+<script src="js/lottery.js?v=20261109"></script>
 <script src="js/main.js?v=20261103"></script>
 </body>
 </html>
