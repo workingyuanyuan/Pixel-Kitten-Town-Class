@@ -257,7 +257,12 @@ async function pruneBackups(backupsDir, classId, keep) {
   const prefix = `${classId}-`;
   const names = [];
   for await (const [name, handle] of backupsDir.entries()) {
-    if (handle.kind === 'file' && name.startsWith(prefix) && name.endsWith('.json')) {
+    if (handle.kind !== 'file' || !name.startsWith(prefix)) continue;
+    // 班級 ID 可含連字號，僅刪除本班每日備份，保留其他班級與匯入備份。
+    const match = /^(\d{4}-\d{2}-\d{2})\.json$/.exec(name.slice(prefix.length));
+    if (!match) continue;
+    const date = new Date(match[1]);
+    if (!Number.isNaN(date.getTime()) && date.toISOString().startsWith(match[1])) {
       names.push(name);
     }
   }
