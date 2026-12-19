@@ -43,6 +43,8 @@ const S = {
   readOnly: true,       // 尚未連接資料夾、或檔案壞掉時為 true
   saveTimer: null,
   saving: false,
+  switching: false,
+  saveFailed: false,
 
   /* 存檔的版本序號。
    *
@@ -287,10 +289,10 @@ async function loadFromDisk() {
   if (res.status === 'missing') {
     // 真的沒有這個檔案才建立。這是安全的：不會覆蓋任何東西。
     S.data = createFreshData(currentClassId(), CONFIG.PLACEHOLDER_STUDENT_COUNT);
-    S.readOnly = false;
     S.lastRaw = null;
     const text = JSON.stringify(S.data, null, 2);
     await writeClassText(S.dirHandle, currentClassId(), text);
+    S.readOnly = false;
     S.lastRaw = text;
     S.savedSeq = S.dataSeq;
     hideBanner();
@@ -328,7 +330,7 @@ function scheduleSave() {
   S.saveTimer = setTimeout(() => { S.saveTimer = null; doSave(); }, CONFIG.SAVE_DEBOUNCE_MS);
 }
 
-async function doSave() {
+async function doSave({ reauthorize = false } = {}) {
   if (S.readOnly || !S.dirHandle) return;
 
   // 已經有一輪寫入在跑了。不要平行寫同一個檔案，也不要就這樣算了 ——
@@ -337,8 +339,23 @@ async function doSave() {
   if (!isDirty()) return;
 
   S.saving = true;
-  setSaveState('存檔中…');
+  const retry = document.getElementById('btn-retry-save');
+  retry.disabled = true;
   try {
+    // 從按鈕同步進入授權請求。沿用原目錄，不重新載入班級或清掉未存的加分。
+    if (reauthorize) {
+      setSaveState('等待授權…');
+      if (!(await confirmDataDir(S.dirHandle))) throw new Error('未取得資料夾寫入權限');
+    }
+    setSaveState('存檔中…');
+    // 故障可能持續一段時間。只比對原文，不把磁碟資料載入記憶體。
+    if (S.saveFailed) {
+      const disk = await readClassFile(S.dirHandle, currentClassId());
+      if (disk.status === 'error') throw disk.error;
+      if (disk.status !== 'ok' || disk.raw !== S.lastRaw) {
+        throw new Error('原班級檔案已變更或遺失，已停止覆寫。請先確認檔案內容。');
+      }
+    }
     // 只要序號還沒追上就繼續寫。老師在寫入過程中又按了加分時，
     // 這個迴圈會再跑一輪，不會漏掉。
     while (isDirty()) {
@@ -353,13 +370,15 @@ async function doSave() {
       S.lastRaw = text;
       S.savedSeq = seq;   // 只認這次寫出去的版本，不是「現在」的版本
     }
+    if (S.saveFailed) setSaveError('');
     setSaveState('已存檔 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false }));
   } catch (e) {
     console.error('寫入失敗', e);
     setSaveState('存檔失敗');
-    showBanner('寫入檔案失敗：' + (e && e.message) +
-      '\n變更仍在記憶體中，尚未寫入檔案。請重新連接資料夾後再試一次。', 'error');
+    setSaveError('存檔失敗：' + (e && e.message) +
+      '\n變更仍在記憶體中，請勿關閉或重新載入。排除問題後再試一次。');
   } finally {
+    retry.disabled = false;
     S.saving = false;
   }
 }
@@ -587,15 +606,32 @@ function setStatus(text) {
   document.getElementById('status').textContent = text;
 }
 
+// 存檔失敗與其他警告分開顯示，避免警告蓋掉重試按鈕，或重試成功抹掉警告。
 function showBanner(msg, kind) {
-  const b = document.getElementById('banner');
-  b.textContent = msg;
-  b.className = kind || '';
-  b.hidden = false;
+  const text = document.getElementById('banner-text');
+  text.textContent = msg;
+  text.dataset.kind = kind || '';
+  refreshBanner();
+}
+
+function refreshBanner() {
+  const text = document.getElementById('banner-text');
+  const banner = document.getElementById('banner');
+  banner.className = S.saveFailed ? 'error' : (text.dataset.kind || '');
+  banner.hidden = !text.textContent && !S.saveFailed;
+}
+
+function setSaveError(msg) {
+  S.saveFailed = !!msg;
+  document.getElementById('save-error-text').textContent = msg;
+  document.getElementById('save-error').hidden = !msg;
+  document.getElementById('btn-retry-save').hidden = !msg;
+  refreshBanner();
 }
 
 function hideBanner() {
-  document.getElementById('banner').hidden = true;
+  document.getElementById('banner-text').textContent = '';
+  setSaveError('');
 }
 
 /* ---------------------------------------------------------------------
@@ -740,16 +776,35 @@ async function adoptDirectory() {
 
 /* 切換班級：先把還沒寫完的變更寫掉，再換檔案重建整張地圖。 */
 async function switchClass(id) {
-  if (id === currentClassId()) return;
+  const select = document.getElementById('class-select');
+  select.value = currentClassId();
+  if (S.switching || id === currentClassId()) return;
+  if (S.saving) {
+    setSaveState('正在存檔，請稍後再切班');
+    return;
+  }
   if (isDirty()) await doSave();
-  closePanel();
-  hideToast();
-  S.classId = id;
-  await loadFromDisk();
-  await loadMap();
-  rebuildCats();
-  refreshControls();
-  setSaveState('已切換到 ' + id);
+  if (isDirty()) return;  // 存檔失敗，保留目前班級和未寫入的變更。
+
+  // 舊班級的角色要等到重建才會消失，期間不可對它們加分。
+  S.switching = true;
+  select.disabled = true;
+  S.readOnly = true;
+  try {
+    closePanel();
+    hideToast();
+    setSaveState('切換班級中…');
+    S.classId = id;
+    await loadMap();
+    const ok = await loadFromDisk();
+    rebuildCats();
+    setSaveState(ok ? '已切換到 ' + id : '唯讀');
+  } finally {
+    S.switching = false;
+    select.disabled = false;
+    select.value = currentClassId();
+    refreshControls();
+  }
 }
 
 /* 抽籤：先收掉面板與提示，再交給 lottery.js 跑動畫 */
@@ -916,7 +971,12 @@ async function boot() {
 }
 
 function wireControls() {
+  document.getElementById('btn-retry-save').addEventListener('click', () => {
+    if (S.saveFailed) return doSave({ reauthorize: true });
+  });
+
   document.getElementById('btn-connect').addEventListener('click', async () => {
+    if (S.switching || S.saving) return;
     // 這裡不能靜靜地失敗。老師按了按鈕卻什麼都沒發生，是最難查的狀況。
     if (!fsaSupported()) {
       showBanner(diagnoseNoPicker(), 'error');
@@ -972,10 +1032,12 @@ function wireControls() {
   });
 
   document.getElementById('btn-reload').addEventListener('click', async () => {
+    if (S.saving || S.switching) return;
     if (isDirty()) {
       const go = confirm('有尚未寫入的變更，重新載入會捨棄它們。要繼續嗎？');
       if (!go) return;
       S.savedSeq = S.dataSeq;   // 明確捨棄
+      setSaveError('');
       if (S.saveTimer) { clearTimeout(S.saveTimer); S.saveTimer = null; }
     }
     await loadFromDisk();
@@ -990,6 +1052,7 @@ function wireControls() {
 
   /* --- 更換資料夾：清除目前的授權，讓老師重新選一個 --- */
   document.getElementById('btn-disconnect').addEventListener('click', async () => {
+    if (S.saving || S.switching) return;
     // 有未存檔的變更時先確認
     if (isDirty()) {
       const go = confirm('有尚未寫入的變更，更換資料夾會捨棄它們。要繼續嗎？');
@@ -1122,6 +1185,11 @@ function wireControls() {
   });
 
   window.addEventListener('resize', () => { scheduleLayout(); refreshControls(); });
+  window.addEventListener('beforeunload', (e) => {
+    if (!isDirty()) return;
+    e.preventDefault();
+    e.returnValue = true;
+  });
   window.addEventListener('pagehide', flushOnExit);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushOnExit();

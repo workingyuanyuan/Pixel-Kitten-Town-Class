@@ -207,12 +207,19 @@ async function readClassFile(dirHandle, classId) {
 async function writeClassText(dirHandle, classId, text) {
   const name = `${classId}.json`;
   const fileHandle = await dirHandle.getFileHandle(name, { create: true });
+  await writeFileText(fileHandle, text);
+}
+
+// 只有 write 成功才 close。失敗時嘗試中止串流，保留原始錯誤。
+async function writeFileText(fileHandle, text) {
   const writable = await fileHandle.createWritable();
   try {
     await writable.write(text);
-  } finally {
-    await writable.close();
+  } catch (e) {
+    try { await writable.abort(); } catch { /* 串流可能已失效 */ }
+    throw e;
   }
+  await writable.close();
 }
 
 /* ---------------------------------------------------------------------
@@ -227,30 +234,41 @@ function todayStamp() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+// 刪除舊檔失敗時，同資料夾、同班下次存檔再試，不重寫當日備份。
+const pendingPrunes = new WeakMap();
+
 async function makeDailyBackup(dirHandle, classId, rawTextBeforeWrite) {
   if (!rawTextBeforeWrite) return false;
 
   const backupsDir = await dirHandle.getDirectoryHandle('backups', { create: true });
   const name = `${classId}-${todayStamp()}.json`;
 
-  // 今天已經備份過就不再重複
+  // create: true 會先留下空檔。若之前沒有成功 close，重試時仍須備份。
+  let fh;
   try {
-    await backupsDir.getFileHandle(name, { create: false });
-    return false;
+    fh = await backupsDir.getFileHandle(name, { create: false });
   } catch (e) {
     if (!e || e.name !== 'NotFoundError') throw e;
   }
-
-  const fh = await backupsDir.getFileHandle(name, { create: true });
-  const w = await fh.createWritable();
-  try {
-    await w.write(rawTextBeforeWrite);
-  } finally {
-    await w.close();
+  const needsWrite = !fh || (await fh.getFile()).size === 0;
+  if (needsWrite) {
+    if (!fh) fh = await backupsDir.getFileHandle(name, { create: true });
+    await writeFileText(fh, rawTextBeforeWrite);
   }
 
-  await pruneBackups(backupsDir, classId, CONFIG.BACKUP_KEEP_DAYS);
-  return true;
+  const pending = pendingPrunes.get(dirHandle) || new Set();
+  if (!needsWrite && !pending.has(classId)) return false;
+  try {
+    if (await pruneBackups(backupsDir, classId, CONFIG.BACKUP_KEEP_DAYS)) {
+      pending.delete(classId);
+      return needsWrite;
+    }
+  } catch (e) {
+    console.warn('清理舊備份失敗', e);
+  }
+  pending.add(classId);
+  pendingPrunes.set(dirHandle, pending);
+  return needsWrite;
 }
 
 async function pruneBackups(backupsDir, classId, keep) {
@@ -269,11 +287,14 @@ async function pruneBackups(backupsDir, classId, keep) {
   // 檔名含 YYYY-MM-DD，字串排序就等於日期排序
   names.sort();
   const excess = names.length - keep;
+  let complete = true;
   for (let i = 0; i < excess; i++) {
     try {
       await backupsDir.removeEntry(names[i]);
     } catch (e) {
+      complete = false;
       console.warn('刪除舊備份失敗：' + names[i], e);
     }
   }
+  return complete;
 }
