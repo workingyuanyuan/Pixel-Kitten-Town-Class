@@ -82,7 +82,6 @@ function updateWeatherButton() {
   btn.title = WEATHER.mode === 'auto'
     ? `天氣：自動（現在${k.label}）—— 點一下切換`
     : `天氣：${k.label} —— 點一下切換`;
-  btn.classList.toggle('on', WEATHER.mode !== 'auto');
 }
 
 function weatherDuration(kind) {
