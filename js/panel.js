@@ -39,13 +39,6 @@ function initPanel(handlers) {
 
   initNoteModal();
   initAppearanceEditor();
-
-  // 點面板外面就關掉
-  document.getElementById('stage-wrap').addEventListener('pointerdown', (e) => {
-    if (P.cat && !P.root.contains(e.target)) {
-      // 實際的關閉交給 main.js 的點擊處理，這裡只處理「點空白處」
-    }
-  });
 }
 
 function panelIsOpen() {
