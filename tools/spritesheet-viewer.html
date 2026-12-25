@@ -481,17 +481,8 @@
 
     // 建立 row -> animInfo 快速對照 map
     const rowToAnimMap = {};
-    if (typeof CAT_ANIMS !== 'undefined') {
-      for (const [name, info] of Object.entries(CAT_ANIMS)) {
-        const isForbidden = typeof FORBIDDEN_ANIMS !== 'undefined' && FORBIDDEN_ANIMS.has(name);
-        rowToAnimMap[info.row] = {
-          name: name,
-          row: info.row,
-          frames: info.frames,
-          fps: info.fps,
-          isForbidden: isForbidden
-        };
-      }
+    for (const [name, info] of Object.entries(CAT_ANIMS)) {
+      rowToAnimMap[info.row] = { name, ...info, isForbidden: FORBIDDEN_ANIMS.has(name) };
     }
 
     /**
@@ -501,49 +492,39 @@
       assetSelect.innerHTML = '';
 
       // 1. 貓咪外觀素材（基底毛色 + 配件圖層）
-      //    早期版本這裡叫 CAT_SKINS，後來確認配件包只有配件圖層、
-      //    必須疊在基底貓上面畫，才拆成兩個清單。
-      const CAT_SKINS = []
-        .concat(typeof CAT_BASES !== 'undefined' ? CAT_BASES : [])
-        .concat(typeof CAT_ACCESSORIES !== 'undefined' ? CAT_ACCESSORIES : []);
-      if (CAT_SKINS.length) {
-        const catGroup = document.createElement('optgroup');
-        catGroup.label = '🐱 貓咪造型（基底 + 配件）';
-        CAT_SKINS.forEach((path, idx) => {
-          const opt = document.createElement('option');
-          opt.value = path;
-          opt.textContent = `[Cat ${idx + 1}] ${path.split('/').pop()}`;
-          catGroup.appendChild(opt);
-        });
-        assetSelect.appendChild(catGroup);
-      }
+      const catPaths = [...CAT_BASES, ...CAT_ACCESSORIES];
+      const catGroup = document.createElement('optgroup');
+      catGroup.label = '🐱 貓咪造型（基底 + 配件）';
+      catPaths.forEach((path, idx) => {
+        const opt = document.createElement('option');
+        opt.value = path;
+        opt.textContent = `[Cat ${idx + 1}] ${path.split('/').pop()}`;
+        catGroup.appendChild(opt);
+      });
+      assetSelect.appendChild(catGroup);
 
       // 2. 地圖素材 (TILE_ASSETS)
-      if (typeof TILE_ASSETS !== 'undefined') {
-        const tileGroup = document.createElement('optgroup');
-        tileGroup.label = '🗺️ 地圖素材 (TILE_ASSETS)';
-        for (const [key, path] of Object.entries(TILE_ASSETS)) {
-          const opt = document.createElement('option');
-          opt.value = path;
-          opt.textContent = `[Tile: ${key}] ${path.split('/').pop()}`;
-          tileGroup.appendChild(opt);
-        }
-        assetSelect.appendChild(tileGroup);
+      const tileGroup = document.createElement('optgroup');
+      tileGroup.label = '🗺️ 地圖素材 (TILE_ASSETS)';
+      for (const [key, path] of Object.entries(TILE_ASSETS)) {
+        const opt = document.createElement('option');
+        opt.value = path;
+        opt.textContent = `[Tile: ${key}] ${path.split('/').pop()}`;
+        tileGroup.appendChild(opt);
       }
+      assetSelect.appendChild(tileGroup);
 
       // 3. 動畫選擇選單 (animSelect)
       animSelect.innerHTML = '';
-      if (typeof CAT_ANIMS !== 'undefined') {
-        for (const [name, info] of Object.entries(CAT_ANIMS)) {
-          const opt = document.createElement('option');
-          opt.value = name;
-          const isForbidden = FORBIDDEN_ANIMS.has(name);
-          opt.textContent = `${isForbidden ? '⛔ ' : ''}Row ${info.row}: ${name} (${info.frames}f)`;
-          if (isForbidden) {
-            opt.style.color = '#ef4444';
-          }
-          animSelect.appendChild(opt);
+      for (const [name, info] of Object.entries(CAT_ANIMS)) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        const isForbidden = FORBIDDEN_ANIMS.has(name);
+        opt.textContent = `${isForbidden ? '⛔ ' : ''}Row ${info.row}: ${name} (${info.frames}f)`;
+        if (isForbidden) {
+          opt.style.color = '#ef4444';
         }
+        animSelect.appendChild(opt);
       }
     }
 
