@@ -112,9 +112,6 @@ function rebuildMap(map) {
   return map;
 }
 
-/* 這一格的地磚。ground 存成 { sheet, src } 。 */
-function groundAt(map, c, r) { return map.ground[r][c]; }
-
 /* ---------------------------------------------------------------------
  * 產生預設地圖
  *
