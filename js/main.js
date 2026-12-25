@@ -220,7 +220,6 @@ function scheduleLayout() {
 
 function watchStageSize() {
   const wrap = document.getElementById('stage-wrap');
-  if (typeof ResizeObserver !== 'function') return;
   const ro = new ResizeObserver((entries) => {
     const e = entries[0];
     const box = e.devicePixelContentBoxSize && e.devicePixelContentBoxSize[0];
@@ -486,7 +485,6 @@ function undoNoteFor(eventId) {
  * 老師按完登記卻看不到反應，會以為沒生效。
  * ------------------------------------------------------------------- */
 function refreshDrowsy(studentId) {
-  if (!S.data || !S.cats) return;
   for (const cat of S.cats) {
     if (studentId && cat.student.id !== studentId) continue;
     const next = isDrowsy(S.data, cat.student.id);
@@ -930,7 +928,6 @@ function rebuildCats() {
 /* 今日之星：這次打開網頁之後淨加分最多的學生（可能好幾個人同分）。
  * 只在資料變動時重算，算好的結果放在貓身上給畫面與面板用。 */
 function refreshTodayStar() {
-  if (!S.data || !S.cats) return;
   const gains = gainsSince(S.data, S.sessionStart);
   let best = 0;
   for (const cat of S.cats) best = Math.max(best, gains[cat.student.id] || 0);
