@@ -103,25 +103,20 @@ function makeAnimState(animName) {
  *
  * @param {{name: string, frame: number, elapsed: number}} state - 動畫狀態物件
  * @param {number} dtSeconds - 距上一影格的時間差（秒）
- * @returns {boolean} 若動畫在本影格剛好完成一次循環回 0 則傳回 true，否則傳回 false
  */
 function updateAnim(state, dtSeconds) {
   const anim = characterAnimation(state.name);
 
   state.elapsed += dtSeconds;
   const frameDuration = 1 / anim.fps;
-  let looped = false;
 
   while (state.elapsed >= frameDuration) {
     state.elapsed -= frameDuration;
     state.frame++;
     if (state.frame >= anim.frames) {
       state.frame = 0;
-      looped = true;
     }
   }
-
-  return looped;
 }
 
 /**
