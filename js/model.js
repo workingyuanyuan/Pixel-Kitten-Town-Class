@@ -65,38 +65,19 @@ function createFreshData(classId, count) {
  * 非貓物種固定為 base: 0, accessory: -1。
  * ------------------------------------------------------------------- */
 function normalizeAppearance(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return null;
-  }
-
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const species = raw.species;
-  if (!['cat', 'bunny', 'penguin', 'cow', 'goose', 'frog'].includes(species)) {
-    return null;
-  }
-
-  if (species === 'cat') {
-    const basesLen = CAT_BASES.length;
-    const accsLen = CAT_ACCESSORIES.length;
-
-    const base = (Number.isInteger(raw.base) && raw.base >= 0 && raw.base < basesLen)
-      ? (raw.base === 0 ? 0 : raw.base)
-      : 0;
-    const accessory = (Number.isInteger(raw.accessory) && raw.accessory >= -1 && raw.accessory < accsLen)
-      ? (raw.accessory === 0 ? 0 : raw.accessory)
-      : -1;
-
-    return {
-      species: 'cat',
-      base: base,
-      accessory: accessory,
-    };
-  }
-
+  if (!['cat', 'bunny', 'penguin', 'cow', 'goose', 'frog'].includes(species)) return null;
+  if (species !== 'cat') return { species, base: 0, accessory: -1 };
   return {
-    species: species,
-    base: 0,
-    accessory: -1,
+    species,
+    base: pickInt(raw.base, 0, CAT_BASES.length, 0),
+    accessory: pickInt(raw.accessory, -1, CAT_ACCESSORIES.length, -1),
   };
+}
+
+function pickInt(value, min, length, fallback) {
+  return Number.isInteger(value) && value >= min && value < length ? value : fallback;
 }
 
 /* ---------------------------------------------------------------------
@@ -235,10 +216,21 @@ function recentLogFor(data, studentId, n) {
   return out;
 }
 
+/* 追加一筆紀錄。欄位順序就是寫進檔案的順序。 */
+function appendEvent(data, student, delta, reason, extra) {
+  const event = {
+    id: newEventId(data), ts: nowIso(), student_id: student.id,
+    delta, xp_after: student.xp, reason, undone: false, ...extra,
+  };
+  data.log.push(event);
+  data.updated_at = event.ts;
+  return event;
+}
+
 /* ---------------------------------------------------------------------
  * 加分
  *
- * 回傳 { ok, reason, event, leveledUp, fromLevel, toLevel }
+ * 回傳 { ok, reason, event, leveledUp, toLevel }
  * ok 為 false 時什麼都沒有改變。
  * ------------------------------------------------------------------- */
 function awardXp(data, studentId, delta) {
@@ -250,31 +242,20 @@ function awardXp(data, studentId, delta) {
   // 滿分之後不再累積、不寫紀錄。這是刻意的設計決定：
   // 介面上按鈕會變灰，不讓老師誤以為還在計分。
   if (s.xp >= CONFIG.XP_MAX) {
-    return { ok: false, reason: 'maxed', fromLevel: fromLevel, toLevel: fromLevel };
+    return { ok: false, reason: 'maxed', toLevel: fromLevel };
   }
 
   const applied = Math.min(delta, CONFIG.XP_MAX - s.xp);
   s.xp += applied;
 
   const toLevel = levelFromXp(s.xp);
-  const event = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: s.id,
-    delta: applied,
-    xp_after: s.xp,
-    reason: '',
-    undone: false,
-  };
-  data.log.push(event);
-  data.updated_at = event.ts;
+  const event = appendEvent(data, s, applied, '');
 
   return {
     ok: true,
     event: event,
     applied: applied,
     leveledUp: toLevel > fromLevel,
-    fromLevel: fromLevel,
     toLevel: toLevel,
   };
 }
@@ -380,18 +361,7 @@ function logNote(data, studentId, reason) {
   const text = String(reason == null ? '' : reason).trim().slice(0, max);
   if (!text) return { ok: false, reason: 'empty' };
 
-  const event = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: s.id,
-    delta: 0,          // 永遠是 0
-    xp_after: s.xp,    // 當下分數，登記前後不變
-    reason: text,
-    undone: false,
-    kind: 'note',
-  };
-  data.log.push(event);
-  data.updated_at = event.ts;
+  const event = appendEvent(data, s, 0, text, { kind: 'note' });   // delta 永遠是 0
 
   return { ok: true, event: event };
 }
@@ -407,20 +377,8 @@ function undoNote(data, eventId) {
   const student = studentById(data, original.student_id);
   if (!student) return { ok: false, reason: 'student-missing' };
 
-  const rec = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: student.id,
-    delta: 0,
-    xp_after: student.xp,
-    reason: original.reason,
-    undone: false,
-    kind: 'note_undo',
-    undo_of: original.id,
-  };
-  data.log.push(rec);
+  const rec = appendEvent(data, student, 0, original.reason, { kind: 'note_undo', undo_of: original.id });
   original.undone = true;
-  data.updated_at = rec.ts;
 
   return { ok: true, student: student, original: original, undoEvent: rec };
 }
@@ -488,7 +446,7 @@ function eventById(data, id) {
 }
 
 /* 復原某一筆加分。
- * 回傳 { ok, reason, student, original, undoEvent, fromLevel, toLevel } */
+ * 回傳 { ok, reason, student, original, undoEvent } */
 function undoEvent(data, eventId) {
   const original = eventById(data, eventId);
   if (!original) return { ok: false, reason: 'not-found' };
@@ -497,25 +455,12 @@ function undoEvent(data, eventId) {
   const student = studentById(data, original.student_id);
   if (!student) return { ok: false, reason: 'student-missing' };
 
-  const fromLevel = levelFromXp(student.xp);
   student.xp = Math.max(0, student.xp - original.delta);
-  const toLevel = levelFromXp(student.xp);
 
-  const rec = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: student.id,
-    delta: -original.delta,
-    xp_after: student.xp,
-    reason: '',
-    undone: false,
-    undo_of: original.id,
-  };
-  data.log.push(rec);
+  const rec = appendEvent(data, student, -original.delta, '', { undo_of: original.id });
   original.undone = true;      // 標記，不是刪除
-  data.updated_at = rec.ts;
 
-  return { ok: true, student, original, undoEvent: rec, fromLevel, toLevel };
+  return { ok: true, student, original, undoEvent: rec };
 }
 
 /* 取消剛剛那次復原（老師改變主意）。
@@ -532,24 +477,11 @@ function cancelUndo(data, undoEventId) {
   if (!student) return { ok: false, reason: 'student-missing' };
 
   const amount = -undoRec.delta;   // 復原是負的，取回來就是正的
-  const fromLevel = levelFromXp(student.xp);
   student.xp = Math.min(CONFIG.XP_MAX, student.xp + amount);
-  const toLevel = levelFromXp(student.xp);
 
-  const rec = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: student.id,
-    delta: amount,
-    xp_after: student.xp,
-    reason: '',
-    undone: false,
-    undo_of: undoRec.id,
-  };
-  data.log.push(rec);
+  const rec = appendEvent(data, student, amount, '', { undo_of: undoRec.id });
   undoRec.undone = true;   // 這次復原被取消了
   original.undone = false; // 原本那筆加分重新生效，之後還能再被復原
-  data.updated_at = rec.ts;
 
-  return { ok: true, student, original, cancelEvent: rec, fromLevel, toLevel };
+  return { ok: true, student, original, cancelEvent: rec };
 }

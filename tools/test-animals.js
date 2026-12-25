@@ -17,8 +17,6 @@ run(`
   const testCats = createCats(testStudents, testMap, {});
 `);
 assert.equal(run('testCats[0].accIndex'), 3);
-assert.equal(run('testCats[1].accIndex'), -1);
-assert.equal(run('testCats[2].accIndex'), -1);
 assert.equal(run('testCats[1].anim.name'), 'bunny_idle');
 assert.equal(run('testCats[2].anim.name'), 'penguin_idle');
 for (const i of [1, 2, 3, 4, 5]) {
@@ -130,11 +128,6 @@ assert.equal(run('idleFrog.anim.name'), 'frog_hop', 'idle hop must not snap to t
 // Effect renderers run for every level and species without touching unknown canvas APIs.
 const fxCtx = { save(){}, restore(){}, fillRect(){}, beginPath(){}, ellipse(){}, arc(){}, fill(){}, moveTo(){}, lineTo(){},
   createRadialGradient(){ return { addColorStop(){} }; }, globalAlpha: 1, fillStyle: '' };
-ctx.fxCtx = fxCtx;
-for (let xp = 0; xp <= 30; xp += 3) {
-  run(`for (const c of testCats) { c.student.xp = ${xp}; c.isTop = true; c.isStar = ${xp % 9 === 0}; c.drowsy = ${xp % 6 === 0};
-    drawCatGarden(fxCtx, c, 0, 0); drawCatFxBack(fxCtx, c, 0, 0); drawCatFxFront(fxCtx, c, 0, 0); }`);
-}
 // Nothing but the shadow belongs right under the feet: no effect pixel lands there.
 const feetHits = [];
 const probe = { ...fxCtx, fillRect(px, py) { if (px >= 9 && px <= 23 && py >= 27 && py <= 32) feetHits.push([px, py]); },

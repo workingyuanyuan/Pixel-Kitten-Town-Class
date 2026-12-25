@@ -109,10 +109,6 @@ function createCats(students, mapData, bundle) {
       y: spot.row * TILE_SIZE,
       targetX: spot.col * TILE_SIZE,
       targetY: spot.row * TILE_SIZE,
-      // 毛色與配件是兩個獨立的辨識維度，各自從雜湊的不同段取值
-      baseIndex: h % CAT_BASES.length,
-      // -1 代表不戴配件。讓「沒有配件」也佔一個名額，畫面才不會人人都掛東西。
-      accIndex: ((h >>> 5) % (CAT_ACCESSORIES.length + 1)) - 1,
       // 原地動畫用的固定朝向。走路動畫本身有八方向，播放期間會暫時關閉翻轉。
       baseFlip: ((h >>> 16) & 1) === 1,
       flip: ((h >>> 16) & 1) === 1,

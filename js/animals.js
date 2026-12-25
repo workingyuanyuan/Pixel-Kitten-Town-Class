@@ -60,6 +60,7 @@ function appearanceOf(student) {
   const saved = normalizeAppearance(student.appearance);
   if (saved) return saved;
   const h = hash32(student.id);
+  // accessory -1 代表不戴配件。讓「沒有配件」也佔一個名額，畫面才不會人人都掛東西。
   return { species: 'cat', base: h % CAT_BASES.length,
     accessory: ((h >>> 5) % (CAT_ACCESSORIES.length + 1)) - 1 };
 }

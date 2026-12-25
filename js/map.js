@@ -45,10 +45,7 @@ function rebuildMap(map) {
 
   for (const o of map.objects) {
     const kind = OBJECT_KINDS[o.t];
-    const list = OBJECT_LISTS[o.t];
-    if (!kind || !list) continue;
-    const item = list[o.i];
-    if (!item) continue;
+    const item = OBJECT_LISTS[o.t][o.i];
 
     if (kind.tiled) {
       // 地磚性質（院牆）：用格座標，固定 1x1
@@ -111,9 +108,6 @@ function rebuildMap(map) {
   map.overlays = overlays;
   return map;
 }
-
-/* 這一格的地磚。ground 存成 { sheet, src } 。 */
-function groundAt(map, c, r) { return map.ground[r][c]; }
 
 /* ---------------------------------------------------------------------
  * 產生預設地圖
@@ -436,8 +430,6 @@ function deserializeMap(data) {
 /* ---------------------------------------------------------------------
  * 繪製
  * ------------------------------------------------------------------- */
-function sheetImage(images, name) { return images[name] || null; }
-
 /* 地面（草地、小路）在 ground.js 用程式畫，這裡只畫地面以上的東西 */
 
 /* 貼地的物件（橋）畫在地面與水之後、植物與貓之前，貓才能走在上面。
@@ -447,7 +439,7 @@ function drawFlats(ctx, mapData, images) {
   const T = TILE_SIZE;
   for (const o of mapData.overlays) {
     if (!o.flat) continue;
-    const img = sheetImage(images, o.sheet);
+    const img = images[o.sheet];
     if (!img) continue;
     const [sx, sy, sw, sh] = o.px;
     const dx = o.col * T + Math.round((o.w * T - sw) / 2);
@@ -480,7 +472,7 @@ function drawOverlay(ctx, mapData, images, row) {
     if (anchor > row) break;
     if (o.flat) continue;   // 貼地物件在 drawFlats 畫過了
 
-    const img = sheetImage(images, o.sheet);
+    const img = images[o.sheet];
     if (!img) continue;
 
     /* 陰影圖的像素是完全不透明的深褐色，原作是設計成半透明疊加的。

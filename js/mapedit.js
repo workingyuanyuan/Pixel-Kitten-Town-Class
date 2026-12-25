@@ -23,7 +23,7 @@
 
 const ED = {
   active: false,
-  tool: 'place',        // place | ground | erase
+  tool: 'place',        // place | ground
   kind: 'tree',         // 目前選的物件種類
   index: 0,             // 該種類的第幾項
   brush: 0,             // 目前選的地面筆刷
@@ -45,8 +45,6 @@ function initMapEdit(handlers) {
   ED.onChange = handlers.onChange;
   ED.onSave = handlers.onSave;
   ED.onRegenerate = handlers.onRegenerate;
-
-  const root = document.getElementById('editor');
 
   document.getElementById('ed-close').addEventListener('click', () => setMapEdit(false));
   document.getElementById('ed-save').addEventListener('click', () => ED.onSave && ED.onSave());

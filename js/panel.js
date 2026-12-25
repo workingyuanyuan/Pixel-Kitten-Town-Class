@@ -3,8 +3,7 @@
  * =====================================================================
  *
  * 設計重點（見實作計畫第 7 節）：
- *   - 點貓不會直接加分。必須先開編輯模式，再點貓開面板，再按面板上的
- *     加分鈕。三道手續是刻意的，投影時最怕的就是誤觸。
+ *   - 點貓只會開面板，加分要再按面板上的按鈕：投影時最怕的就是誤觸。
  *   - 加分按鈕由 CONFIG.AWARD_VALUES 產生。老師之後想要 [1, 3, 5]，
  *     改設定就會多出對應按鈕，不用改程式。
  *   - 滿分後按鈕變灰，不再計分。
@@ -40,13 +39,6 @@ function initPanel(handlers) {
 
   initNoteModal();
   initAppearanceEditor();
-
-  // 點面板外面就關掉
-  document.getElementById('stage-wrap').addEventListener('pointerdown', (e) => {
-    if (P.cat && !P.root.contains(e.target)) {
-      // 實際的關閉交給 main.js 的點擊處理，這裡只處理「點空白處」
-    }
-  });
 }
 
 function panelIsOpen() {
@@ -174,9 +166,7 @@ function openNoteModal() {
   if (!P.cat || S.readOnly) return;
   NOTE.studentId = P.cat.student.id;
 
-  const s = P.cat.student;
-  document.getElementById('note-who').textContent =
-    s.name && s.name.trim() ? `${s.seat}號 ${s.name}` : '座號 ' + s.seat;
+  document.getElementById('note-who').textContent = studentLabel(P.cat.student);
 
   NOTE.input.value = '';
   NOTE.modal.hidden = false;
@@ -302,6 +292,10 @@ function renderLog(student) {
     const li = document.createElement('li');
     li.className = 'log-row' + (e.undone ? ' undone' : '');
 
+    const time = document.createElement('span');
+    time.className = 'log-time';
+    time.textContent = fmtTime(e.ts);
+
     /* 登記紀錄長得跟加分紀錄不一樣：
      * 分數欄改成「登記」標籤，並且把事由整段顯示出來。
      * 這一整區就是老師期末被質疑時要拿出來的東西，所以寧可佔版面。 */
@@ -311,10 +305,6 @@ function renderLog(student) {
       const kind = document.createElement('span');
       kind.className = 'log-kind';
       kind.textContent = isNoteUndo(e) ? '已撤銷' : '登記';
-
-      const time = document.createElement('span');
-      time.className = 'log-time';
-      time.textContent = fmtTime(e.ts);
 
       const head = document.createElement('div');
       head.className = 'log-note-head';
@@ -343,10 +333,6 @@ function renderLog(student) {
     const delta = document.createElement('span');
     delta.className = 'log-delta';
     delta.textContent = (e.delta > 0 ? '＋' : '') + e.delta;
-
-    const time = document.createElement('span');
-    time.className = 'log-time';
-    time.textContent = fmtTime(e.ts);
 
     li.appendChild(delta);
     li.appendChild(time);

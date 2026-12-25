@@ -1,8 +1,6 @@
 /* =====================================================================
  * main.js — 進入點與主迴圈
  * =====================================================================
- * 階段一 + 二：地圖、貓、座號標籤、姿勢階梯。
- * 階段三：目錄授權、讀取、寫入、去抖動、備份、schema 容錯、唯讀保護。
  * ===================================================================== */
 
 const S = {
@@ -35,7 +33,6 @@ const S = {
   classes: [],       // 資料夾裡找到的所有班級
   mapFile: newMapFile(),   // S.map 屬於哪一班、跟檔案差多少（見 newMapFile）
 
-  // --- 階段三 ---
   dirHandle: null,      // 已授權的 data/ 目錄
   pendingHandle: null,  // 授權還在但需要老師點一下確認
   data: null,           // 記憶體中的資料（檔案才是真相）
@@ -372,7 +369,6 @@ function scheduleLayout() {
 
 function watchStageSize() {
   const wrap = document.getElementById('stage-wrap');
-  if (typeof ResizeObserver !== 'function') return;
   const ro = new ResizeObserver((entries) => {
     const e = entries[0];
     const box = e.devicePixelContentBoxSize && e.devicePixelContentBoxSize[0];
@@ -595,15 +591,8 @@ function award(studentId, delta) {
     playAward(cat, result.applied);
     if (result.leveledUp) playLevelUp(cat);
   }
-  // 加分會讓加分次數增加，可能剛好把瞌睡狀態解除掉
-  refreshDrowsy(studentId);
-  refreshTodayStar();
-  if (panelIsOpen() && panelCat() && panelCat().student.id === studentId) {
-    refreshPanel();
-    if (result.leveledUp) flashLevelUp(result.toLevel);
-  }
-  scheduleSave();
-  refreshControls();
+  afterMutation(studentId);
+  if (result.leveledUp && panelIsOpen() && panelCat().student.id === studentId) flashLevelUp(result.toLevel);
 }
 
 /* ---------------------------------------------------------------------
@@ -620,14 +609,9 @@ function logNoteFor(studentId, reason) {
   const cat = S.cats.find((c) => c.student.id === studentId);
   if (cat) playNote(cat);
 
-  refreshDrowsy(studentId);
-  if (panelIsOpen() && panelCat() && panelCat().student.id === studentId) refreshPanel();
-
+  afterMutation(studentId);
   const s = studentById(S.data, studentId);
   showToast(`已登記：${studentLabel(s)}　${r.event.reason}`, null, null);
-
-  scheduleSave();
-  refreshControls();
 }
 
 /* 撤銷一筆登記。與加分的復原一樣是追加紀錄，原紀錄永遠留在檔案裡。 */
@@ -636,7 +620,6 @@ function undoNoteFor(eventId) {
   const r = undoNote(S.data, eventId);
   if (!r.ok) return;
 
-  refreshDrowsy(r.student.id);
   afterMutation(r.student.id);
   showToast(`已撤銷登記：${studentLabel(r.student)}　${r.original.reason}`, null, null);
 }
@@ -651,7 +634,6 @@ function undoNoteFor(eventId) {
  * 老師按完登記卻看不到反應，會以為沒生效。
  * ------------------------------------------------------------------- */
 function refreshDrowsy(studentId) {
-  if (!S.data || !S.cats) return;
   for (const cat of S.cats) {
     if (studentId && cat.student.id !== studentId) continue;
     const next = isDrowsy(S.data, cat.student.id);
@@ -691,9 +673,6 @@ function saveAppearance(student, raw) {
 
 /* ---------------------------------------------------------------------
  * 復原
- *
- * 復原不需要編輯模式，也不需要先點貓 —— 老師發現按錯的時候，
- * 通常已經在講下一件事了，這時候要能直接 Ctrl+Z。
  * ------------------------------------------------------------------- */
 function studentLabel(s) {
   return s.name && s.name.trim() ? `${s.seat}號 ${s.name}` : '座號 ' + s.seat;
@@ -1120,7 +1099,6 @@ function rebuildCats() {
 /* 今日之星：這次打開網頁之後淨加分最多的學生（可能好幾個人同分）。
  * 只在資料變動時重算，算好的結果放在貓身上給畫面與面板用。 */
 function refreshTodayStar() {
-  if (!S.data || !S.cats) return;
   const gains = gainsSince(S.data, S.sessionStart);
   let best = 0;
   for (const cat of S.cats) best = Math.max(best, gains[cat.student.id] || 0);

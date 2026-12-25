@@ -237,9 +237,7 @@ async function writeFileText(fileHandle, text) {
  * 備份的是寫入前的舊內容，不是新內容 —— 這樣誤操作才救得回來。
  * ------------------------------------------------------------------- */
 function todayStamp() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return nowIso().slice(0, 10);
 }
 
 // 刪除舊檔失敗時，同資料夾、同班下次存檔再試，不重寫當日備份。

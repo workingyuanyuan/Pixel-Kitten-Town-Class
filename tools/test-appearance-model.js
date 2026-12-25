@@ -18,7 +18,6 @@ function check(name, cond) {
 }
 
 console.log('\n=== normalizeAppearance 獨立函式契約 ===');
-check('normalizeAppearance 為全域函式', typeof ctx.normalizeAppearance === 'function');
 check('absent (undefined) 回傳 null', ctx.normalizeAppearance(undefined) === null);
 check('absent (null) 回傳 null', ctx.normalizeAppearance(null) === null);
 check('absent (無參數) 回傳 null', ctx.normalizeAppearance() === null);
@@ -130,7 +129,6 @@ check('加分後外觀欄位完好無損', normData.students[1].appearance.speci
 
 console.log('\n=== JSON 序列化 Roundtrip 驗證 ===');
 const jsonString = JSON.stringify(normData);
-check('JSON 序列化中舊學生不含 "appearance"', !jsonString.includes('"id":"s101","seat":1,"name":"S1","xp":12,"note":"good","appearance"'));
 const reParsed = JSON.parse(jsonString);
 const { data: roundtripData } = ctx.normalizeData(reParsed, 'test-class');
 

@@ -80,7 +80,6 @@ def main():
     added_count = 0
     renamed_count = 0
     kept_count = 0
-    missing_count = 0
 
     new_students = []
     all_seats = set(parsed_roster.keys()) | set(existing_students.keys())

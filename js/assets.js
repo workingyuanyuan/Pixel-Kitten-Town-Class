@@ -14,10 +14,6 @@
  */
 function loadImage(path) {
   return new Promise((resolve) => {
-    if (typeof Image === 'undefined') {
-      resolve(null);
-      return;
-    }
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
@@ -25,12 +21,7 @@ function loadImage(path) {
   });
 }
 
-/**
- * 載入 TILE_ASSETS 與 CAT_SKINS 中的所有素材。
- * 缺失的素材不會導致程式崩潰，載入完成後若有缺失會集中印出單一 console.warn。
- *
- * @returns {Promise<{tiles: Object, skins: Array<HTMLImageElement|null>, missing: Array<string>}>}
- */
+/* 缺少的素材不會拋錯：那張圖是 null，載入完一次列出所有缺檔。 */
 async function loadAllAssets() {
   const missing = [];
 
@@ -82,17 +73,10 @@ async function loadAllAssets() {
     tiles: tiles,
     bases: bases,
     accessories: accessories,
-    animals: animals,
-    missing: missing
+    animals: animals
   };
 }
 
-/**
- * 建立貓咪動畫狀態物件。
- *
- * @param {string} animName - 動畫名稱
- * @returns {{name: string, frame: number, elapsed: number}}
- */
 function makeAnimState(animName) {
   const name = animName || 'rest_1';
   assertAnimAllowed(name);
@@ -105,38 +89,25 @@ function makeAnimState(animName) {
 
 /**
  * 更新貓咪動畫狀態。依據 dtSeconds 與動畫自身的 fps 及 frames 推進。
- *
- * @param {{name: string, frame: number, elapsed: number}} state - 動畫狀態物件
- * @param {number} dtSeconds - 距上一影格的時間差（秒）
- * @returns {boolean} 若動畫在本影格剛好完成一次循環回 0 則傳回 true，否則傳回 false
  */
 function updateAnim(state, dtSeconds) {
-  if (!state || !state.name) return false;
   const anim = characterAnimation(state.name);
-  if (!anim || anim.frames <= 0 || anim.fps <= 0) return false;
 
   state.elapsed += dtSeconds;
   const frameDuration = 1 / anim.fps;
-  let looped = false;
 
   while (state.elapsed >= frameDuration) {
     state.elapsed -= frameDuration;
     state.frame++;
     if (state.frame >= anim.frames) {
       state.frame = 0;
-      looped = true;
     }
   }
-
-  return looped;
 }
 
 /**
  * 切換貓咪播放的動畫。若目前正播放同名動畫則為無動作 (no-op)。
  * 會先呼叫 assertAnimAllowed(animName) 驗證是否為許可動畫。
- *
- * @param {{name: string, frame: number, elapsed: number}} state - 動畫狀態物件
- * @param {string} animName - 目標動畫名稱
  */
 function setAnim(state, animName) {
   assertAnimAllowed(animName);
@@ -151,13 +122,6 @@ function setAnim(state, animName) {
 /**
  * 繪製單格 32x32 貓咪動畫影格至 Canvas 繪圖上下文。
  * 若 img 為 null 或載入失敗，會繪製洋紅色 (magenta) 32x32 佔位方塊。
- *
- * @param {CanvasRenderingContext2D} ctx - Canvas 2D 上下文
- * @param {HTMLImageElement|null} img - 貓咪 Spritesheet 圖片物件
- * @param {{name: string, frame: number, elapsed: number}} state - 動畫狀態物件
- * @param {number} dx - 繪製目標 X 座標
- * @param {number} dy - 繪製目標 Y 座標
- * @param {boolean} [flipX=false] - 是否水平翻轉繪製
  */
 function drawCatFrame(ctx, img, state, dx, dy, flipX) {
   ctx.imageSmoothingEnabled = false;
