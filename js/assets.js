@@ -106,9 +106,7 @@ function makeAnimState(animName) {
  * @returns {boolean} 若動畫在本影格剛好完成一次循環回 0 則傳回 true，否則傳回 false
  */
 function updateAnim(state, dtSeconds) {
-  if (!state || !state.name) return false;
   const anim = characterAnimation(state.name);
-  if (!anim || anim.frames <= 0 || anim.fps <= 0) return false;
 
   state.elapsed += dtSeconds;
   const frameDuration = 1 / anim.fps;
