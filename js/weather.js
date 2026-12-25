@@ -51,13 +51,11 @@ function initWeather() {
   setWeatherMode(mode, true);
 
   const btn = document.getElementById('btn-weather');
-  if (btn) {
-    btn.addEventListener('click', () => {
-      const next = WEATHER_MODES[(WEATHER_MODES.indexOf(WEATHER.mode) + 1) % WEATHER_MODES.length];
-      setWeatherMode(next, false);
-      try { localStorage.setItem('pixel-town-weather', next); } catch (e) { /* 存不了就算了 */ }
-    });
-  }
+  btn.addEventListener('click', () => {
+    const next = WEATHER_MODES[(WEATHER_MODES.indexOf(WEATHER.mode) + 1) % WEATHER_MODES.length];
+    setWeatherMode(next, false);
+    try { localStorage.setItem('pixel-town-weather', next); } catch (e) { /* 存不了就算了 */ }
+  });
 }
 
 /* instant：一開頁面就直接是那種天氣，不要從晴天慢慢轉過去 */
@@ -76,7 +74,6 @@ function setWeatherMode(mode, instant) {
 
 function updateWeatherButton() {
   const btn = document.getElementById('btn-weather');
-  if (!btn) return;
   const k = WEATHER_KINDS[WEATHER.kind];
   btn.textContent = WEATHER.mode === 'auto' ? '🌤️' : k.icon;
   btn.title = WEATHER.mode === 'auto'
