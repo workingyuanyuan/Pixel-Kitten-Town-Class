@@ -14,10 +14,6 @@
  */
 function loadImage(path) {
   return new Promise((resolve) => {
-    if (typeof Image === 'undefined') {
-      resolve(null);
-      return;
-    }
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => resolve(null);
