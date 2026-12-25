@@ -65,38 +65,19 @@ function createFreshData(classId, count) {
  * 非貓物種固定為 base: 0, accessory: -1。
  * ------------------------------------------------------------------- */
 function normalizeAppearance(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return null;
-  }
-
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const species = raw.species;
-  if (!['cat', 'bunny', 'penguin', 'cow', 'goose', 'frog'].includes(species)) {
-    return null;
-  }
-
-  if (species === 'cat') {
-    const basesLen = CAT_BASES.length;
-    const accsLen = CAT_ACCESSORIES.length;
-
-    const base = (Number.isInteger(raw.base) && raw.base >= 0 && raw.base < basesLen)
-      ? (raw.base === 0 ? 0 : raw.base)
-      : 0;
-    const accessory = (Number.isInteger(raw.accessory) && raw.accessory >= -1 && raw.accessory < accsLen)
-      ? (raw.accessory === 0 ? 0 : raw.accessory)
-      : -1;
-
-    return {
-      species: 'cat',
-      base: base,
-      accessory: accessory,
-    };
-  }
-
+  if (!['cat', 'bunny', 'penguin', 'cow', 'goose', 'frog'].includes(species)) return null;
+  if (species !== 'cat') return { species, base: 0, accessory: -1 };
   return {
-    species: species,
-    base: 0,
-    accessory: -1,
+    species,
+    base: pickInt(raw.base, 0, CAT_BASES.length, 0),
+    accessory: pickInt(raw.accessory, -1, CAT_ACCESSORIES.length, -1),
   };
+}
+
+function pickInt(value, min, length, fallback) {
+  return Number.isInteger(value) && value >= min && value < length ? value : fallback;
 }
 
 /* ---------------------------------------------------------------------
