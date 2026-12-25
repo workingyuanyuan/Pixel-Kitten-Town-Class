@@ -29,6 +29,7 @@ async function fixture(t) {
   const confirmations = [];
   let deny;
   let writePause;
+  let failAfterClose = false;
   let retryClickActive = false;
   let acceptConfirm = false;
   let requestPermission = () => 'denied';
@@ -75,6 +76,10 @@ async function fixture(t) {
                   await pause.done.promise;
                 }
                 files.set(key, text);
+                if (key === main && failAfterClose) {
+                  failAfterClose = false;
+                  throw new DOMException('replaced, then failed', 'InvalidStateError');
+                }
               },
               async abort() { operation('abort', key); },
             };
@@ -158,10 +163,11 @@ async function fixture(t) {
     document.visibilitychange();
   };
   return {
-    ctx, files, raw, state, get, settle, acceptConfirm() { acceptConfirm = true; }, permissionRequests, confirmations, showBanner: ctx.showBanner,
+    ctx, files, raw, state, get, settle, acceptConfirm(answer = true) { acceptConfirm = answer; }, permissionRequests, confirmations, showBanner: ctx.showBanner,
     fireSaveTimer, hidePage,
     trace: () => last,
     block(key) { deny = key; },
+    failAfterNextClose() { failAfterClose = true; },
     pauseMainClose() {
       const reached = Promise.withResolvers();
       const done = Promise.withResolvers();
@@ -526,6 +532,95 @@ for (const [label, broken] of [['deleted', undefined], ['corrupt', '{']]) {
     f.files.set(main, good);
     await f.retry();
     f.saved(2);
+  });
+}
+
+test('a write that landed although it reported an error is not taken for a change elsewhere', async t => {
+  const f = await fixture(t);
+  f.failAfterNextClose();
+  f.award();
+  await f.tick();
+  assert.equal(f.get('save-state').textContent, '存檔失敗');
+  await f.retry();
+  f.saved(1);
+  assert.equal(f.get('banner').hidden, true);
+
+  // 寫進去之後別處又改了：清單不可以再列已經在檔案裡的那一分
+  f.failAfterNextClose();
+  f.award();
+  await f.tick();
+  f.files.set(main, editedElsewhere(f.files.get(main)));
+  f.award();
+  await f.tick();
+  assert.match(f.get('save-error-text').textContent, /座號 1　＋1$/);
+});
+
+test('reload before the save timer also lists what the changed file lacks', async t => {
+  const f = await fixture(t);
+  f.award();
+  f.files.set(main, editedElsewhere(f.raw));
+  f.acceptConfirm();
+  await f.get('btn-reload').click();
+  assert.equal(f.state.data.students[0].xp, 1);
+  assert.match(f.get('banner-text').textContent, /座號 1　＋1/);
+  f.assertUnloadWarning(true);   // 還沒補上，關頁前要提醒
+});
+
+test('the list of unsaved changes survives a second conflict and a declined reload', async t => {
+  const f = await fixture(t);
+  f.acceptConfirm();
+  f.award(); f.award();
+  f.files.set(main, editedElsewhere(f.raw));
+  await f.tick();
+  await f.get('btn-reload').click();
+  f.award();
+  f.files.set(main, editedElsewhere(f.files.get(main)));
+  await f.tick();
+  await f.get('btn-reload').click();
+  assert.match(f.get('banner-text').textContent, /座號 1　＋2[^]*又一次沒存進去[^]*座號 1　＋1/);
+
+  f.acceptConfirm(false);
+  await f.get('btn-reload').click();
+  assert.match(f.get('banner-text').textContent, /座號 1　＋2/);
+  assert.equal(f.state.readOnly, false);
+  f.acceptConfirm();
+  await f.get('btn-reload').click();
+  assert.equal(f.get('banner').hidden, true);
+  f.assertUnloadWarning(false);
+});
+
+test('an award during a reload is refused instead of lost, and a declined reload still saves', async t => {
+  const f = await fixture(t);
+  const loading = f.get('btn-reload').click();
+  f.pressEnter();
+  assert.equal(f.state.dataSeq, 0);
+  await loading;
+  f.award();
+  const declined = f.get('btn-reload').click();
+  f.fireSaveTimer();
+  await declined;
+  await nextTurn();
+  await f.settle();
+  f.saved(1);
+});
+
+for (const [label, broken] of [['deleted', undefined], ['corrupt', '{']]) {
+  test(`reloading a ${label} class file keeps saved scores on screen and creates nothing`, async t => {
+    const f = await fixture(t);
+    f.award();
+    await f.tick();
+    f.saved(1);
+    const good = f.files.get(main);
+    if (broken === undefined) f.files.delete(main);
+    else f.files.set(main, broken);
+    await f.get('btn-reload').click();
+    assert.equal(f.files.get(main), broken);
+    assert.equal(f.state.data.students[0].xp, 1);
+    assert.equal(f.state.readOnly, false);
+    assert.match(f.get('banner-text').textContent, /^沒有重新載入/);
+    f.files.set(main, good);
+    await f.get('btn-reload').click();
+    assert.equal(f.get('banner').hidden, true);
   });
 }
 

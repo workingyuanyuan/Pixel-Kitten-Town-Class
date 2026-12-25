@@ -131,5 +131,27 @@ check('只列檔案裡沒有的加分、復原、登記與標記', JSON.stringif
   k1 + ' －1', k2 + ' ＋2,登記 1 筆', k3 + ' 撤銷登記 1 筆,設為小老師,換形象',
 ]), unsaved);
 
+// 檔案現在的內容已經有的變更不再列，老師照清單補才不會重複
+const other = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+ctx.undoEvent(other, other.log[0].id);
+ctx.undoNote(other, savedNote);
+other.students[2].isHelper = true;
+const rest = ctx.unsavedChanges(savedRaw, d, JSON.stringify(other)).map(c => c.student.id + ' ' + c.items.join(','));
+check('另一邊做過的復原、撤銷與標記不再列', JSON.stringify(rest) === JSON.stringify([
+  k2 + ' ＋2,登記 1 筆', k3 + ' 換形象',
+]), rest);
+check('自己的內容其實已經寫進檔案時是空的', ctx.unsavedChanges(savedRaw, d, JSON.stringify(d)).length === 0);
+const undoneNote = JSON.parse(savedRaw);
+const n = ctx.normalizeData(undoneNote, 'x').data;
+ctx.undoNote(n, ctx.logNote(n, k2, '合成').event.id);
+check('登記後又撤銷、都沒存的不列', ctx.unsavedChanges(savedRaw, n).length === 0);
+const noId = JSON.parse(savedRaw);
+delete noId.students[1].id; noId.log = [];
+const noIdRaw = JSON.stringify(noId);
+const repaired = ctx.normalizeData(noId, 'x').data;
+repaired.students[1].isHelper = true;
+ctx.awardXp(repaired, repaired.students[1].id, 1);
+check('檔案裡缺 id 的學生也列得出來', ctx.unsavedChanges(noIdRaw, repaired).map(c => c.items.join(',')).join() === '＋1,設為小老師');
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

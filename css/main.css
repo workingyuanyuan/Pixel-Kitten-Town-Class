@@ -287,9 +287,10 @@ html, body {
 
 /* ---------------- 錯誤橫幅 ---------------- */
 
+/* 在工具列下面：訊息會請老師按工具列的 ↻，不能把它蓋住。 */
 #banner {
   position: fixed;
-  top: 0;
+  top: 48px;
   left: 0;
   right: 0;
   padding: 13px 20px;
