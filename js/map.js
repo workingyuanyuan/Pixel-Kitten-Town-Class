@@ -45,10 +45,7 @@ function rebuildMap(map) {
 
   for (const o of map.objects) {
     const kind = OBJECT_KINDS[o.t];
-    const list = OBJECT_LISTS[o.t];
-    if (!kind || !list) continue;
-    const item = list[o.i];
-    if (!item) continue;
+    const item = OBJECT_LISTS[o.t][o.i];
 
     if (kind.tiled) {
       // 地磚性質（院牆）：用格座標，固定 1x1
