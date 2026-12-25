@@ -6,7 +6,7 @@
 <title>班級像素小鎮</title>
 <meta name="description" content="給老師在教室大螢幕投影用的課堂激勵工具：每位學生是草地小鎮上的一隻像素貓咪，老師加分時貓咪累積經驗值、當場升級。成績只存在老師自己的電腦，不需帳號。">
 <link rel="canonical" href="https://yuanaruru.com/Pixel-Kitten-Town-Class/">
-<link rel="stylesheet" href="css/main.css?v=20261220">
+<link rel="stylesheet" href="css/main.css?v=20261225">
 <link rel="stylesheet" href="css/panel.css?v=20261103">
 <link rel="stylesheet" href="css/appearance.css?v=20261103">
 </head>
@@ -185,6 +185,11 @@
     <summary>有變更沒存進檔案，需要補上（點這裡收合或展開，收合後才點得到後面的貓）</summary>
     <div id="owed-text" role="alert"></div>
   </details>
+  <details id="map-problem" open hidden>
+    <summary>地圖有問題（點這裡收合或展開）</summary>
+    <span id="map-problem-text" role="alert"></span>
+    <button type="button" class="tbtn" id="btn-retry-map" hidden>重新授權並重試儲存地圖</button>
+  </details>
   <div id="save-error" hidden>
     <span id="save-error-text" role="alert"></span>
     <button type="button" class="tbtn" id="btn-retry-save" hidden>重新授權並重試存檔</button>
@@ -198,7 +203,7 @@
 <script src="js/animals.js?v=20261103"></script>
 <script src="js/tileset.js?v=20261103"></script>
 <script src="js/assets.js?v=20261103"></script>
-<script src="js/storage.js?v=20261220"></script>
+<script src="js/storage.js?v=20261225"></script>
 <script src="js/model.js?v=20261103"></script>
 <script src="js/map.js?v=20261103"></script>
 <script src="js/water.js?v=20261103"></script>
@@ -209,8 +214,8 @@
 <script src="js/catfx.js?v=20261103"></script>
 <script src="js/panel.js?v=20261103"></script>
 <script src="js/appearance.js?v=20261103"></script>
-<script src="js/mapedit.js?v=20261103"></script>
+<script src="js/mapedit.js?v=20261225"></script>
 <script src="js/lottery.js?v=20261109"></script>
-<script src="js/main.js?v=20261220"></script>
+<script src="js/main.js?v=20261225"></script>
 </body>
 </html>

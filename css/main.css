@@ -304,12 +304,13 @@ html, body {
   overflow-y: auto;
 }
 
-#banner-text, #save-error-text, #owed-text { white-space: pre-wrap; }
+#banner-text, #save-error-text, #owed-text, #map-problem-text { white-space: pre-wrap; }
 #banner[hidden] { display: none; }
 /* 分欄讓全班的清單也不會太長；只剩收合的清單時橫幅縮到字的寬度 */
 #owed-text { columns: 260px; }
-#owed summary { cursor: pointer; }
+#owed summary, #map-problem summary { cursor: pointer; }
 #banner:has(#owed:not([open]):not([hidden])):has(#banner-text:empty) { right: auto; padding: 4px 12px; }
+#banner:has(#map-problem:not([open]):not([hidden])):has(#banner-text:empty):has(#owed[hidden]):has(#save-error[hidden]) { right: auto; padding: 4px 12px; }
 
 /* 琥珀是警告，磚紅是錯誤。都不用鮮紅色 —— 那是投影在全班面前的畫面。 */
 #banner.warn  { background: #e0b45c; }

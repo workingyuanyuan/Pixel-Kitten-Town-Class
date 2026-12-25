@@ -202,6 +202,7 @@ function deleteObject(obj) {
  * 滑鼠事件（由 main.js 轉進來）
  * ------------------------------------------------------------------- */
 function editPointerDown(e) {
+  if (!mapEditable()) return;   // 正在讀地圖檔，現在改的會被換掉
   const { c, r } = cellFromEvent(e);
 
   if (e.button === 2) {                    // 右鍵：直接刪除
@@ -226,6 +227,7 @@ function editPointerDown(e) {
 function editPointerMove(e) {
   const cell = cellFromEvent(e);
   ED.hoverCell = cell;
+  if (!mapEditable()) return;
 
   if (ED.dragging && ED.selected) {
     const nc = cell.c + ED.dragDX, nr = cell.r + ED.dragDY;
@@ -252,7 +254,7 @@ function editPointerUp() { ED.dragging = false; }
 function editKeyDown(e) {
   if (!ED.active) return false;
   if (e.key === 'Delete' || e.key === 'Backspace') {
-    if (ED.selected) { deleteObject(ED.selected); e.preventDefault(); return true; }
+    if (ED.selected && mapEditable()) { deleteObject(ED.selected); e.preventDefault(); return true; }
   }
   if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
     ED.onSave && ED.onSave();

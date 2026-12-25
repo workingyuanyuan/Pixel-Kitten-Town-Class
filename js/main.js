@@ -31,7 +31,7 @@ const S = {
 
   classId: null,     // 目前顯示的班級（對應 data/<classId>.json）
   classes: [],       // 資料夾裡找到的所有班級
-  mapDirty: false,   // 地圖有未存檔的編輯
+  mapFile: newMapFile(),   // S.map 屬於哪一班、跟檔案差多少（見 newMapFile）
 
   dirHandle: null,      // 已授權的 data/ 目錄
   pendingHandle: null,  // 授權還在但需要老師點一下確認
@@ -64,45 +64,194 @@ function isDirty() {
   return S.savedSeq !== S.dataSeq;
 }
 
-/* 地圖存在 data/map-<班級代碼>.json，跟成績檔分開。
- * 每個班級可以有自己的小鎮。 */
-function mapFileId() { return 'map-' + currentClassId(); }
-
-/* 載入這個班級的地圖：有存檔就用存檔，沒有就用程式產生的預設地圖。 */
-async function loadMap() {
-  if (S.dirHandle) {
-    try {
-      const res = await readClassFile(S.dirHandle, mapFileId());
-      if (res.status === 'ok') {
-        S.map = deserializeMap(res.parsed);
-        S.mapDirty = false;
-        return;
-      }
-      if (res.status === 'corrupt') {
-        console.warn(`地圖檔 ${res.name} 解析失敗，改用預設地圖。你的檔案沒有被動過。`);
-      }
-    } catch (e) {
-      console.warn('讀取地圖檔失敗，改用預設地圖。', e);
-    }
-  }
-  S.map = generateMap(CONFIG.MAP_SEED, CONFIG.MAP_COLS, CONFIG.MAP_ROWS);
-  S.mapDirty = false;
+/* ---------------------------------------------------------------------
+ * 地圖檔
+ *
+ * 地圖存在 data/map-<班級代碼>.json，跟成績檔分開，每個班級可以有自己的小鎮。
+ * 成績會自動存，地圖要老師按「儲存地圖」才存。
+ *
+ * S.map 是畫面上的地圖，S.mapFile 記它跟檔案的關係。讀檔、存檔、斷開都在這一節，
+ * state 只有這裡會換（外面唯一的例外：開始更換資料夾時先設成 loading）：
+ *
+ *   default     沒有對應的檔案（還沒連接資料夾，或這一班還沒存過地圖）
+ *   loading     正在讀檔，畫面上還是舊地圖，不能編輯也不能存
+ *   ready       跟檔案對得上，raw 是上次讀到或寫出的原文
+ *   unreadable  檔案在但讀不到或壞掉，不能編輯也不能存，不然會蓋掉老師的地圖
+ *   saving      正在寫檔，可以繼續編輯
+ *
+ * 有沒有未存的編輯由 seq、savedSeq 推導，理由跟成績的 dataSeq 一樣。
+ * 存檔一律寫到 dir、owner 記的那個檔案，不看當下選了哪一班。
+ * ------------------------------------------------------------------- */
+function newMapFile() {
+  return {
+    state: 'default',
+    dir: null,        // 這張地圖從哪個資料夾、哪一班來；還沒連接時是 null
+    owner: null,
+    raw: null,        // 上次讀到或寫出的檔案原文；null 代表那時沒有檔案
+    replaces: false,  // 老師選了留下畫面上的，下次存檔會取代別處存的那一份
+    seq: 0,
+    savedSeq: 0,
+    wrote: null,      // 還沒確認結果的那次寫入 { text, seq }
+    problem: '',      // 顯示在橫幅裡的地圖問題
+  };
 }
 
-async function saveMap() {
-  if (!S.dirHandle) {
-    showBanner('尚未連接資料夾，無法儲存地圖。請先按工具列的「連接資料夾」。', 'warn');
+function mapFileId(classId) { return 'map-' + classId; }
+
+function mapDirty() { return S.mapFile.seq !== S.mapFile.savedSeq; }
+
+function mapEditable() {
+  return S.mapFile.state !== 'loading' && S.mapFile.state !== 'unreadable';
+}
+
+function defaultMap() {
+  return generateMap(CONFIG.MAP_SEED, CONFIG.MAP_COLS, CONFIG.MAP_ROWS);
+}
+
+/* 編輯器改了地圖。 */
+function markMapEdited() {
+  S.mapFile.seq++;
+  setSaveState('地圖未存檔…');
+}
+
+/* 狀態列跟成績共用，成績存好時也要看得出地圖還沒存。 */
+function withMapNote(text) { return mapDirty() ? text + '，地圖還沒儲存' : text; }
+
+/* 換掉地圖之前先問。只問，不改任何東西，老師反悔時什麼都還在。 */
+function confirmMapLoss(action) {
+  return !mapDirty() || confirm(`地圖有還沒儲存的修改，${action}會捨棄它們。要繼續嗎？`);
+}
+
+/* 上次寫入回報失敗，內容其實已經寫進去了：當成已存好（跟成績檔一樣）。 */
+function noteLandedMapWrite(m, disk) {
+  if (!m.wrote || disk.raw !== m.wrote.text) return;
+  m.raw = m.wrote.text;
+  m.savedSeq = m.wrote.seq;
+  m.wrote = null;
+}
+
+/* 讀進目前班級的地圖：有存檔就用存檔，沒有就用程式產生的預設地圖。
+ *
+ * keep：這次讀檔不是老師說要換地圖（連接資料夾、↻），畫面上還沒存的編輯要留著；
+ * 檔案裡是另一張地圖時才問要用哪一張。切換班級已經先問過，不用留。 */
+async function loadMap({ keep = false } = {}) {
+  const m = S.mapFile, dir = S.dirHandle, owner = currentClassId();
+  m.state = 'loading';
+  const res = await readClassFile(dir, mapFileId(owner));
+
+  // 以下到結束都是同步的，地圖和它的班級、原文一起換
+  let map = null, broken = null;
+  if (res.status === 'ok') {
+    try { map = deserializeMap(res.parsed); } catch (e) { broken = e; }
+  } else if (res.status !== 'missing') broken = res.error;
+
+  const sameClass = keep && m.owner === owner;
+  if (sameClass) noteLandedMapWrite(m, res);
+  // 畫面上這張原本就存在這個檔案裡。檔案不見或壞掉時，它可能是唯一完整的一份
+  const cameFromHere = sameClass && m.dir === dir && m.raw !== null;
+  const edited = keep && mapDirty();
+
+  let stay;   // 畫面上的地圖留著
+  if (map) {
+    const unchanged = sameClass && res.raw === m.raw;
+    const mine = !unchanged && edited && !confirm(
+      `資料夾裡已經有存好的地圖（${res.name}），跟畫面上的不一樣，而畫面上的還沒儲存。\n` +
+      '要改用檔案裡的地圖嗎？畫面上的修改會消失。\n' +
+      '按「取消」會留著畫面上的，檔案先不動；之後按「儲存地圖」才會取代，並先備份檔案裡那一份。');
+    if (mine) m.replaces = true;
+    stay = unchanged || mine;
+  } else {
+    stay = edited || cameFromHere;
+  }
+
+  if (!stay) {
+    S.map = map || defaultMap();
+    m.savedSeq = m.seq;
+    m.replaces = false;
+  } else if (res.status === 'missing' && !edited) {
+    m.seq++;   // 檔案不見了，畫面上這張變成還沒存的
+  }
+  m.raw = map ? res.raw : (broken && cameFromHere ? m.raw : null);
+  m.dir = dir;
+  m.owner = owner;
+  m.wrote = null;
+  m.state = broken ? 'unreadable' : (m.raw === null ? 'default' : 'ready');
+
+  if (!broken) { setMapProblem(''); return; }
+  console.warn(`地圖檔 ${res.name} 讀不到或無法解析`, broken);
+  if (mapEditActive()) setMapEdit(false);
+  setMapProblem(
+    `讀不到地圖檔 ${res.name}：${broken.message}\n` +
+    (stay ? '畫面上的地圖先留著' : '畫面先用預設地圖') + '，暫時不能編輯或儲存，你的地圖檔沒有被動過。加分不受影響。\n' +
+    (res.status === 'error' ? '請稍後按 ↻ 再讀一次。'
+      : '請用文字編輯器修好它，或到 data/backups 找備份；不要這張地圖的話，把檔案移走。弄好之後按 ↻。'));
+}
+
+/* 斷開資料夾：回到還沒連接時的預設地圖。 */
+function resetMap() {
+  S.map = defaultMap();
+  S.mapFile = newMapFile();
+  setMapProblem('');
+}
+
+async function saveMap({ reauthorize = false } = {}) {
+  const m = S.mapFile;
+  if (!m.dir) {
+    showBanner('尚未連接資料夾，無法儲存地圖。請先按工具列的「連接資料夾」，排好的地圖會留著。', 'warn');
     return;
   }
+  if (m.state === 'saving') return;   // 那一輪會把剛才的編輯一併寫掉
+  if (m.state === 'unreadable') { setSaveState('地圖檔讀不到，沒有儲存'); return; }
+  if (S.switching || m.state === 'loading') { setSaveState('正在載入，請稍後再儲存地圖'); return; }
+
+  const id = mapFileId(m.owner);
+  const retry = document.getElementById('btn-retry-map');
+  m.state = 'saving';
+  retry.disabled = true;
   try {
-    const text = JSON.stringify(serializeMap(S.map), null, 2);
-    await writeClassText(S.dirHandle, mapFileId(), text);
-    S.mapDirty = false;
+    if (reauthorize && !(await confirmDataDir(m.dir))) throw new Error('未取得資料夾寫入權限');
+    do {
+      setSaveState('地圖存檔中…');
+      await withSaveLock(id, async () => {
+        // 跟成績檔一樣，寫入前先看檔案還是不是上次讀到的樣子
+        const disk = await readClassFile(m.dir, id);
+        if (disk.status === 'error') throw disk.error;
+        noteLandedMapWrite(m, disk);
+        // 沒有檔案，或上次建檔寫到一半留下的空檔：沒有東西會被蓋掉
+        const nothing = disk.status === 'missing' || (m.raw === null && disk.raw === '');
+        if (!nothing && disk.raw !== m.raw) throw mapChangedError(disk);
+
+        const seq = m.seq;
+        const text = JSON.stringify(serializeMap(S.map), null, 2);
+        await makeDailyBackup(m.dir, id, m.raw);
+        if (m.replaces && m.raw) await backupReplaced(m.dir, id, m.raw);
+        m.wrote = { text, seq };
+        await writeClassText(m.dir, id, text);
+        m.wrote = null;
+        m.raw = text;
+        m.replaces = false;
+        m.savedSeq = seq;
+      });
+    } while (mapDirty());   // 寫入期間又改了，再寫一輪
+    setMapProblem('');
     setSaveState('地圖已儲存');
   } catch (e) {
     console.error('儲存地圖失敗', e);
-    showBanner('儲存地圖失敗：' + (e && e.message), 'error');
+    setSaveState('地圖沒有儲存');
+    setMapProblem('地圖沒有儲存：' + (e && e.message) + '\n' + ((e && e.advice) ||
+      '排好的地圖還在畫面上，請勿關閉網頁。排除問題後再試一次。'), !(e && e.advice));
+  } finally {
+    m.state = m.raw === null ? 'default' : 'ready';
+    retry.disabled = false;
   }
+}
+
+function mapChangedError(disk) {
+  const err = new Error('地圖檔在別處改過，已停止覆寫。');
+  err.advice = disk.status === 'corrupt'
+    ? '檔案現在的內容無法解析。請勿關閉網頁，先修好檔案或把它移走，再按「儲存地圖」。'
+    : '可能是另一個分頁開著同一班。請按工具列的 ↻ 讀取檔案裡的地圖；畫面上有沒存的修改時，會先問你要用哪一張。';
+  return err;
 }
 
 /* 目前正在操作哪一個班級。還沒選過就用設定檔裡的預設值。 */
@@ -382,7 +531,7 @@ async function doSave({ reauthorize = false } = {}) {
       });
     }
     if (S.saveFailed) setSaveError('');
-    setSaveState('已存檔 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false }));
+    setSaveState(withMapNote('已存檔 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false })));
   } catch (e) {
     console.error('寫入失敗', e);
     showSaveFailure(e);
@@ -637,8 +786,9 @@ function showBanner(msg, kind) {
 function refreshBanner() {
   const text = document.getElementById('banner-text');
   const banner = document.getElementById('banner');
-  banner.className = S.saveFailed ? 'error' : ((text.textContent && text.dataset.kind) || (S.owed ? 'warn' : ''));
-  banner.hidden = !text.textContent && !S.saveFailed && !S.owed;
+  const failed = S.saveFailed || S.mapFile.problem;
+  banner.className = failed ? 'error' : ((text.textContent && text.dataset.kind) || (S.owed ? 'warn' : ''));
+  banner.hidden = !text.textContent && !failed && !S.owed;
 }
 
 /* 要補的清單有自己的位置，其他訊息出現或收起都不會把它蓋掉。 */
@@ -658,6 +808,17 @@ function setSaveError(msg) {
   document.getElementById('save-error-text').textContent = msg;
   document.getElementById('save-error').hidden = !msg;
   document.getElementById('btn-retry-save').hidden = !msg;
+  refreshBanner();
+}
+
+/* 地圖的問題有自己的位置，成績存好或重新載入都不會把它收掉。 */
+function setMapProblem(msg, canRetry = false) {
+  S.mapFile.problem = msg;
+  const box = document.getElementById('map-problem');
+  box.hidden = !msg;
+  box.open = true;
+  document.getElementById('map-problem-text').textContent = msg;
+  document.getElementById('btn-retry-map').hidden = !canRetry;
   refreshBanner();
 }
 
@@ -797,7 +958,7 @@ async function adoptDirectory() {
   else S.classId = CONFIG.CLASS_ID;
 
   await loadFromDisk();
-  await loadMap();
+  await loadMap({ keep: true });
   if (!S.classes.includes(currentClassId())) S.classes.push(currentClassId());
   S.classes.sort();
 
@@ -823,6 +984,7 @@ async function reloadClass() {
     await doSave();
     if (isDirty() || S.switching) return;
   }
+  if (S.mapFile.state === 'saving') return;
   // 讀檔期間不能加分，不然剛加的分會被載入的內容蓋掉
   const wasReadOnly = S.readOnly;
   S.switching = S.readOnly = true;
@@ -861,8 +1023,12 @@ async function reloadClass() {
     if (discarded) {
       setOwed(S.owed + (S.owed ? '\n又一次沒存進去的變更（剛才照上面補、還沒存好的也在內，不要重複補）：\n' : '') + discarded);
     }
+    // 分數一載入就換上新的貓。地圖檔可能讀很久，期間加分不能對著舊的貓和舊的面板
     rebuildCats();
-    setSaveState(loaded ? '已重新載入' : '唯讀');
+    const shown = S.map;
+    await loadMap({ keep: true });
+    if (S.map !== shown) rebuildCats();
+    setSaveState(withMapNote(loaded ? '已重新載入' : '唯讀'));
   } finally {
     S.switching = false;
     if (!loaded && S.lastRaw !== null) S.readOnly = wasReadOnly;
@@ -883,6 +1049,11 @@ async function switchClass(id) {
   }
   if (isDirty()) await doSave();
   if (isDirty()) return;  // 存檔失敗，保留目前班級和未寫入的變更。
+  if (S.mapFile.state === 'saving') {
+    setSaveState('正在儲存地圖，請稍後再切班');
+    return;
+  }
+  if (!confirmMapLoss('切換班級')) return;
   if (!confirmOwedDone()) return;
 
   // 舊班級的角色要等到重建才會消失，期間不可對它們加分。
@@ -1038,17 +1209,18 @@ async function boot() {
   initWeather();
 
   S.bundle = await loadAllAssets();
-  S.map = generateMap(CONFIG.MAP_SEED, CONFIG.MAP_COLS, CONFIG.MAP_ROWS);
+  S.map = defaultMap();
   layout();
   watchStageSize();
   initMapEdit({
-    onChange: () => { S.mapDirty = true; rebuildCats(); setSaveState('地圖未存檔…'); },
+    // 先記下有編輯：啟動途中名單還沒讀到時，重建貓會拋錯
+    onChange: () => { markMapEdited(); rebuildCats(); },
     onSave: () => saveMap(),
     onRegenerate: () => {
+      if (!mapEditable()) return;
       S.map = generateMap(Date.now() & 0x7fffffff, CONFIG.MAP_COLS, CONFIG.MAP_ROWS);
-      S.mapDirty = true;
+      markMapEdited();
       rebuildCats();
-      setSaveState('地圖未存檔…');
     },
   });
 
@@ -1080,14 +1252,17 @@ function wireControls() {
   document.getElementById('btn-retry-save').addEventListener('click', () => {
     if (S.saveFailed) return doSave({ reauthorize: true });
   });
+  document.getElementById('btn-retry-map').addEventListener('click', () => saveMap({ reauthorize: true }));
 
   document.getElementById('btn-connect').addEventListener('click', async () => {
-    if (S.switching || S.saving) return;
+    if (S.switching || S.saving || S.mapFile.state === 'saving') return;
     // 這裡不能靜靜地失敗。老師按了按鈕卻什麼都沒發生，是最難查的狀況。
     if (!fsaSupported()) {
       showBanner(diagnoseNoPicker(), 'error');
       return;
     }
+    S.switching = true;   // 換資料夾途中不能再按一次，也不能把地圖存到舊資料夾
+    setSaveState('連接中…');
     try {
       let handle;
       if (S.pendingHandle) {
@@ -1106,7 +1281,7 @@ function wireControls() {
       }
       S.dirHandle = handle;
       await adoptDirectory();
-      setSaveState(S.readOnly ? '唯讀' : '已連接');
+      setSaveState(withMapNote(S.readOnly ? '唯讀' : '已連接'));
     } catch (e) {
       console.error('連接資料夾失敗', e);
       const name = (e && e.name) || '未知錯誤';
@@ -1134,6 +1309,8 @@ function wireControls() {
         '連接資料夾失敗。\n\n' +
         '技術資訊：' + name + '　·　' + (e && e.message), 'error'
       );
+    } finally {
+      S.switching = false;
     }
   });
 
@@ -1145,15 +1322,17 @@ function wireControls() {
 
   /* --- 更換資料夾：清除目前的授權，讓老師重新選一個 --- */
   document.getElementById('btn-disconnect').addEventListener('click', async () => {
-    if (S.saving || S.switching) return;
+    if (S.saving || S.switching || S.mapFile.state === 'saving') return;
     // 有未存檔的變更時先確認
     if (isDirty()) {
       const go = confirm('有尚未寫入的變更，更換資料夾會捨棄它們。要繼續嗎？');
       if (!go) return;
     }
+    if (!confirmMapLoss('更換資料夾')) return;
     if (!confirmOwedDone()) return;
-    // 兩個問題都答完才放手。從這裡開始不能再加分，不然會跟著舊資料夾一起消失
+    // 問題都答完才放手。從這裡開始不能再加分或改地圖，不然會跟著舊資料夾一起消失
     S.readOnly = true;
+    S.mapFile.state = 'loading';
     S.savedSeq = S.dataSeq;
     if (S.saveTimer) { clearTimeout(S.saveTimer); S.saveTimer = null; }
 
@@ -1178,8 +1357,7 @@ function wireControls() {
 
     // 用假資料撐畫面
     await loadFallbackData();
-    S.map = generateMap(CONFIG.MAP_SEED, CONFIG.MAP_COLS, CONFIG.MAP_ROWS);
-    S.mapDirty = false;
+    resetMap();
     rebuildCats();
     refreshControls();
     setSaveState('已斷開，請重新選擇資料夾');
@@ -1188,6 +1366,7 @@ function wireControls() {
   /* --- 滑鼠移到貓上時輕微高亮，並把游標換成手指 --- */
   document.getElementById('btn-mapedit').addEventListener('click', () => {
     stopLottery();
+    if (!mapEditActive() && !mapEditable()) { setSaveState('地圖還沒讀到，不能編輯'); return; }
     setMapEdit(!mapEditActive());
   });
   document.getElementById('btn-lottery').addEventListener('click', () => beginLottery());
@@ -1284,7 +1463,7 @@ function wireControls() {
 
   window.addEventListener('resize', () => { scheduleLayout(); refreshControls(); });
   window.addEventListener('beforeunload', (e) => {
-    if (!isDirty() && !S.owed) return;
+    if (!isDirty() && !S.owed && !mapDirty()) return;
     e.preventDefault();
     e.returnValue = true;
   });
