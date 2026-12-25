@@ -722,7 +722,6 @@
      * 切換當前預覽的動畫名稱
      */
     function selectAnimation(animName) {
-      if (!CAT_ANIMS[animName]) return;
       previewState.name = animName;
       previewState.frame = 0;
       previewState.elapsed = 0;
@@ -736,8 +735,6 @@
      */
     function updateAnimStats() {
       const anim = CAT_ANIMS[previewState.name];
-      if (!anim) return;
-
       statRow.textContent = anim.row;
       statFrames.textContent = anim.frames;
       statFps.textContent = anim.fps;
