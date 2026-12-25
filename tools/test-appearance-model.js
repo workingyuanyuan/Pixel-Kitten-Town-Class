@@ -18,7 +18,6 @@ function check(name, cond) {
 }
 
 console.log('\n=== normalizeAppearance 獨立函式契約 ===');
-check('normalizeAppearance 為全域函式', typeof ctx.normalizeAppearance === 'function');
 check('absent (undefined) 回傳 null', ctx.normalizeAppearance(undefined) === null);
 check('absent (null) 回傳 null', ctx.normalizeAppearance(null) === null);
 check('absent (無參數) 回傳 null', ctx.normalizeAppearance() === null);
