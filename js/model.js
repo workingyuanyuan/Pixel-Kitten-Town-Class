@@ -216,6 +216,17 @@ function recentLogFor(data, studentId, n) {
   return out;
 }
 
+/* 追加一筆紀錄。欄位順序就是寫進檔案的順序。 */
+function appendEvent(data, student, delta, reason, extra) {
+  const event = {
+    id: newEventId(data), ts: nowIso(), student_id: student.id,
+    delta, xp_after: student.xp, reason, undone: false, ...extra,
+  };
+  data.log.push(event);
+  data.updated_at = event.ts;
+  return event;
+}
+
 /* ---------------------------------------------------------------------
  * 加分
  *
@@ -238,17 +249,7 @@ function awardXp(data, studentId, delta) {
   s.xp += applied;
 
   const toLevel = levelFromXp(s.xp);
-  const event = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: s.id,
-    delta: applied,
-    xp_after: s.xp,
-    reason: '',
-    undone: false,
-  };
-  data.log.push(event);
-  data.updated_at = event.ts;
+  const event = appendEvent(data, s, applied, '');
 
   return {
     ok: true,
@@ -360,18 +361,7 @@ function logNote(data, studentId, reason) {
   const text = String(reason == null ? '' : reason).trim().slice(0, max);
   if (!text) return { ok: false, reason: 'empty' };
 
-  const event = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: s.id,
-    delta: 0,          // 永遠是 0
-    xp_after: s.xp,    // 當下分數，登記前後不變
-    reason: text,
-    undone: false,
-    kind: 'note',
-  };
-  data.log.push(event);
-  data.updated_at = event.ts;
+  const event = appendEvent(data, s, 0, text, { kind: 'note' });   // delta 永遠是 0
 
   return { ok: true, event: event };
 }
@@ -387,20 +377,8 @@ function undoNote(data, eventId) {
   const student = studentById(data, original.student_id);
   if (!student) return { ok: false, reason: 'student-missing' };
 
-  const rec = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: student.id,
-    delta: 0,
-    xp_after: student.xp,
-    reason: original.reason,
-    undone: false,
-    kind: 'note_undo',
-    undo_of: original.id,
-  };
-  data.log.push(rec);
+  const rec = appendEvent(data, student, 0, original.reason, { kind: 'note_undo', undo_of: original.id });
   original.undone = true;
-  data.updated_at = rec.ts;
 
   return { ok: true, student: student, original: original, undoEvent: rec };
 }
@@ -479,19 +457,8 @@ function undoEvent(data, eventId) {
 
   student.xp = Math.max(0, student.xp - original.delta);
 
-  const rec = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: student.id,
-    delta: -original.delta,
-    xp_after: student.xp,
-    reason: '',
-    undone: false,
-    undo_of: original.id,
-  };
-  data.log.push(rec);
+  const rec = appendEvent(data, student, -original.delta, '', { undo_of: original.id });
   original.undone = true;      // 標記，不是刪除
-  data.updated_at = rec.ts;
 
   return { ok: true, student, original, undoEvent: rec };
 }
@@ -512,20 +479,9 @@ function cancelUndo(data, undoEventId) {
   const amount = -undoRec.delta;   // 復原是負的，取回來就是正的
   student.xp = Math.min(CONFIG.XP_MAX, student.xp + amount);
 
-  const rec = {
-    id: newEventId(data),
-    ts: nowIso(),
-    student_id: student.id,
-    delta: amount,
-    xp_after: student.xp,
-    reason: '',
-    undone: false,
-    undo_of: undoRec.id,
-  };
-  data.log.push(rec);
+  const rec = appendEvent(data, student, amount, '', { undo_of: undoRec.id });
   undoRec.undone = true;   // 這次復原被取消了
   original.undone = false; // 原本那筆加分重新生效，之後還能再被復原
-  data.updated_at = rec.ts;
 
   return { ok: true, student, original, cancelEvent: rec };
 }
