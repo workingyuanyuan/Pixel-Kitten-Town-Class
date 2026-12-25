@@ -845,6 +845,12 @@ function refreshTodayStar() {
  * 主迴圈
  * ------------------------------------------------------------------- */
 function frame(t) {
+  // 還沒到下一次該畫的時間就跳過（CONFIG.MAX_FPS）。留 4 毫秒的餘裕，
+  // 螢幕更新的時間有一點誤差時才不會多等一格
+  if (CONFIG.MAX_FPS > 0 && t - S.lastT < 1000 / CONFIG.MAX_FPS - 4) {
+    requestAnimationFrame(frame);
+    return;
+  }
   const dt = Math.min(0.05, (t - S.lastT) / 1000 || 0); // 切分頁再回來會有超大 dt，夾住
   S.lastT = t;
 
