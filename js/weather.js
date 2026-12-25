@@ -40,13 +40,11 @@ const WEATHER = {
   ringTimer: 0,
 };
 
-function weatherModeValid(m) { return WEATHER_MODES.includes(m); }
-
 function initWeather() {
-  let mode = weatherModeValid(CONFIG.WEATHER) ? CONFIG.WEATHER : 'auto';
+  let mode = WEATHER_MODES.includes(CONFIG.WEATHER) ? CONFIG.WEATHER : 'auto';
   try {
     const saved = localStorage.getItem('pixel-town-weather');
-    if (weatherModeValid(saved)) mode = saved;
+    if (WEATHER_MODES.includes(saved)) mode = saved;
   } catch (e) { /* 無痕視窗等情況讀不到，就用設定檔的 */ }
   setWeatherMode(mode, true);
 
