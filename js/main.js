@@ -851,7 +851,9 @@ function frame(t) {
     requestAnimationFrame(frame);
     return;
   }
-  const dt = Math.min(0.05, (t - S.lastT) / 1000 || 0); // 切分頁再回來會有超大 dt，夾住
+  // 切分頁再回來會有超大 dt，夾住。上限至少是兩格的時間，MAX_FPS 設得低時動作才不會變慢
+  const dtMax = CONFIG.MAX_FPS > 0 ? Math.max(0.05, 2 / CONFIG.MAX_FPS) : 0.05;
+  const dt = Math.min(dtMax, (t - S.lastT) / 1000 || 0);
   S.lastT = t;
 
   updateCats(S.cats, dt, S.map);
