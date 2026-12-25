@@ -141,6 +141,33 @@ check('另一邊做過的復原、撤銷與標記不再列', JSON.stringify(rest
   k2 + ' ＋2,登記 1 筆', k3 + ' 換形象',
 ]), rest);
 check('自己的內容其實已經寫進檔案時是空的', ctx.unsavedChanges(savedRaw, d, JSON.stringify(d)).length === 0);
+// 兩個分頁抽到同一個紀錄 id：對方的紀錄不能當成自己的已經存好
+const clash = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+ctx.awardXp(clash, k3, 1);
+const mineClash = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+ctx.awardXp(mineClash, k2, 1);
+clash.log[2].id = mineClash.log[2].id;
+check('紀錄 id 剛好相同時仍列出自己沒存的分數',
+  ctx.unsavedChanges(savedRaw, mineClash, JSON.stringify(clash)).map(c => c.student.id + ' ' + c.items.join()).join() === k2 + ' ＋1');
+// 滿分時取消復原：紀錄寫 ＋1，分數其實沒變
+const full = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+full.students[0].xp = ctx.CONFIG.XP_MAX; full.log[0].xp_after = ctx.CONFIG.XP_MAX;
+const fullRaw = JSON.stringify(full);
+const undo = ctx.undoEvent(full, full.log[0].id);
+ctx.awardXp(full, k1, 1);
+ctx.cancelUndo(full, undo.undoEvent.id);
+check('滿分時復原、加分、取消復原，已寫進檔案就沒有要補的',
+  full.log.length === 5 && full.students[0].xp === ctx.CONFIG.XP_MAX && ctx.unsavedChanges(fullRaw, full, JSON.stringify(full)).length === 0);
+check('同樣的操作沒寫進檔案時也不用補', ctx.unsavedChanges(fullRaw, full).length === 0);
+// 存好的復原取消後又再復原一次：分數沒變，另一邊改了別的也不能列出 ＋1
+const again = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+const firstUndo = ctx.undoEvent(again, again.log[0].id).undoEvent.id;
+const againRaw = JSON.stringify(again);
+ctx.cancelUndo(again, firstUndo); ctx.undoEvent(again, again.log[0].id);
+const againDisk = ctx.normalizeData(JSON.parse(againRaw), 'x').data;
+ctx.awardXp(againDisk, k3, 1);
+check('取消復原後再復原一次，沒有要補的', again.log.length === 5 &&
+  ctx.unsavedChanges(againRaw, again, JSON.stringify(againDisk)).length === 0);
 const undoneNote = JSON.parse(savedRaw);
 const n = ctx.normalizeData(undoneNote, 'x').data;
 ctx.undoNote(n, ctx.logNote(n, k2, '合成').event.id);

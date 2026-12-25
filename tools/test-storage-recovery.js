@@ -115,7 +115,7 @@ async function fixture(t) {
   const ctx = vm.createContext({
     window, document, appearanceEditorOpen: off, noteModalOpen: off,
     editKeyDown: off, lotteryActive: off, panelIsOpen: () => true,
-    confirm: message => { confirmations.push(message); return acceptConfirm; },
+    confirm: message => { confirmations.push(message); return typeof acceptConfirm === 'function' ? acceptConfirm(message) : acceptConfirm; },
     panelCat: () => ({ student: state.data.students[0] }),
     refreshPanel: noop, flashLevelUp: noop, closePanel: noop, hideToast: noop,
     setTimeout: (fn, delay) => ({ fn, delay }), clearTimeout: noop,
@@ -478,7 +478,7 @@ test('a normal save leaves a class file changed elsewhere alone and lists what i
   await f.get('btn-reload').click();
   await f.settle();
   assert.equal(f.state.data.students[0].xp, 1);
-  assert.match(f.get('banner-text').textContent, /座號 1　＋2/);
+  assert.match(f.get('owed-text').textContent, /座號 1　＋2/);
   f.award();
   f.award();
   await f.tick();
@@ -562,8 +562,40 @@ test('reload before the save timer also lists what the changed file lacks', asyn
   f.acceptConfirm();
   await f.get('btn-reload').click();
   assert.equal(f.state.data.students[0].xp, 1);
-  assert.match(f.get('banner-text').textContent, /座號 1　＋1/);
+  assert.match(f.get('owed-text').textContent, /座號 1　＋1/);
   f.assertUnloadWarning(true);   // 還沒補上，關頁前要提醒
+});
+
+test('a second conflict lists only the new change once the first list is made up', async t => {
+  const f = await fixture(t);
+  f.acceptConfirm();
+  f.award(); f.award();
+  f.files.set(main, editedElsewhere(f.raw));
+  await f.tick();
+  await f.get('btn-reload').click();
+  f.award(); f.award();
+  await f.tick();   // 上一份補完，也存好了
+  f.award();
+  f.files.set(main, editedElsewhere(f.files.get(main)));
+  await f.tick();
+  await f.get('btn-reload').click();
+  assert.match(f.get('owed-text').textContent, /座號 1　＋1/);
+  assert.doesNotMatch(f.get('owed-text').textContent, /＋2|又一次/);
+});
+
+test('points made up just before a reload are saved first', async t => {
+  const f = await fixture(t);
+  f.acceptConfirm();
+  f.award(); f.award();
+  f.files.set(main, editedElsewhere(f.raw));
+  await f.tick();
+  await f.get('btn-reload').click();
+  f.award(); f.award();
+  await f.get('btn-reload').click();   // 自動存檔還沒到期
+  await f.settle();
+  assert.equal(JSON.parse(f.files.get(main)).students[0].xp, 3);
+  assert.equal(f.state.data.students[0].xp, 3);
+  assert.equal(f.get('banner').hidden, true);
 });
 
 test('the list of unsaved changes survives a second conflict and a declined reload', async t => {
@@ -576,13 +608,30 @@ test('the list of unsaved changes survives a second conflict and a declined relo
   f.award();
   f.files.set(main, editedElsewhere(f.files.get(main)));
   await f.tick();
+  f.acceptConfirm(message => !/上一份/.test(message));
   await f.get('btn-reload').click();
-  assert.match(f.get('banner-text').textContent, /座號 1　＋2[^]*又一次沒存進去[^]*座號 1　＋1/);
+  assert.match(f.get('owed-text').textContent, /座號 1　＋2[^]*又一次沒存進去[^]*座號 1　＋1/);
 
   f.acceptConfirm(false);
   await f.get('btn-reload').click();
-  assert.match(f.get('banner-text').textContent, /座號 1　＋2/);
+  assert.match(f.get('owed-text').textContent, /座號 1　＋2/);
   assert.equal(f.state.readOnly, false);
+
+  // 其他訊息蓋不掉清單，檔案回來後也還在
+  const good = f.files.get(main);
+  f.files.delete(main);
+  await f.get('btn-reload').click();
+  assert.match(f.get('banner-text').textContent, /^沒有重新載入/);
+  assert.match(f.get('owed-text').textContent, /座號 1　＋2/);
+  f.files.set(main, good);
+
+  // 更換資料夾問到一半反悔：剛補的分數仍會存檔
+  f.award();
+  f.acceptConfirm(message => /更換資料夾/.test(message));
+  await f.get('btn-disconnect').click();
+  assert.equal(f.state.savedSeq === f.state.dataSeq, false);
+  await f.tick();
+  assert.equal(f.files.get(main) === good, false);
   f.acceptConfirm();
   await f.get('btn-reload').click();
   assert.equal(f.get('banner').hidden, true);

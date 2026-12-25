@@ -42,6 +42,7 @@ const S = {
   lastRaw: null,        // 上次讀到／寫出的檔案內容，備份用
   readOnly: true,       // 尚未連接資料夾、或檔案壞掉時為 true
   saveTimer: null,
+  saveBlocked: false,   // 重新載入期間有自動存檔到期
   saving: false,
   switching: false,
   saveFailed: false,
@@ -334,6 +335,7 @@ function scheduleSave() {
 }
 
 async function doSave({ reauthorize = false } = {}) {
+  if (S.switching) S.saveBlocked = true;   // 重新載入沒成的話，結束時要補存
   if (S.readOnly || !S.dirHandle) return;
 
   // 已經有一輪寫入在跑了。不要平行寫同一個檔案，也不要就這樣算了 ——
@@ -656,8 +658,20 @@ function showBanner(msg, kind) {
 function refreshBanner() {
   const text = document.getElementById('banner-text');
   const banner = document.getElementById('banner');
-  banner.className = S.saveFailed ? 'error' : (text.dataset.kind || '');
-  banner.hidden = !text.textContent && !S.saveFailed;
+  banner.className = S.saveFailed ? 'error' : ((text.textContent && text.dataset.kind) || (S.owed ? 'warn' : ''));
+  banner.hidden = !text.textContent && !S.saveFailed && !S.owed;
+}
+
+/* 要補的清單有自己的位置，其他訊息出現或收起都不會把它蓋掉。 */
+function setOwed(list) {
+  S.owed = list;
+  const box = document.getElementById('owed');
+  box.hidden = !list;
+  box.open = true;
+  document.getElementById('owed-text').textContent = list &&
+    '已載入檔案裡的分數。重新載入之前沒存進去、需要補上的變更：\n' + list +
+    '\n補完並存檔後，再按一次 ↻ 就會收起這則訊息。';
+  refreshBanner();
 }
 
 function setSaveError(msg) {
@@ -817,16 +831,23 @@ async function adoptDirectory() {
 function confirmOwedDone() {
   if (!S.owed) return true;
   if (!confirm('畫面上列出的變更還沒存進檔案，清單收起後就看不到了。都補上了嗎？')) return false;
-  S.owed = '';
+  setOwed('');
   return true;
 }
 
 /* ↻：載入檔案裡的最新內容。 */
 async function reloadClass() {
   if (S.saving || S.switching) return;
+  // 剛照清單補的分數可能還沒自動存檔，先存好。存不進去就停在這裡，讓老師看到原因
+  if (S.owed && isDirty() && !S.saveFailed) {
+    if (S.saveTimer) { clearTimeout(S.saveTimer); S.saveTimer = null; }
+    await doSave();
+    if (isDirty() || S.switching) return;
+  }
   // 讀檔期間不能加分，不然剛加的分會被載入的內容蓋掉
   const wasReadOnly = S.readOnly;
   S.switching = S.readOnly = true;
+  S.saveBlocked = false;
   let loaded = false;
   try {
     // 檔案不見或壞掉時，畫面上這份可能是唯一完整的分數。載入會換成空白名單，所以不載入。
@@ -847,6 +868,9 @@ async function reloadClass() {
       // 等老師回答的時候檔案可能又變了。這次讀到什麼就載入什麼，不再讀第三次。
       disk = await readClassFile(S.dirHandle, currentClassId());
       if (disk.status !== 'ok') return refuse(disk);
+      // 上一份清單補完了就收掉，不然已經存好的分數會再列一次
+      if (S.owed && confirm('上一份「需要補上的變更」都補過了嗎？\n' +
+        '按「確定」收起上一份，只列出這次沒存進去的。\n按「取消」兩份都留著，已經補過的請不要再補。')) setOwed('');
       if (S.saveFailed || disk.raw !== S.lastRaw) discarded = unsavedText(disk.raw);
       S.savedSeq = S.dataSeq;   // 明確捨棄
       setSaveError('');
@@ -854,15 +878,9 @@ async function reloadClass() {
     } else if (!confirmOwedDone()) return;
 
     loaded = await loadFromDisk(disk);
+    // 沒存進去的變更還沒補上，清單要留在畫面上。
     if (discarded) {
-      S.owed += (S.owed ? '\n又一次沒存進去的變更（剛才照上面補的也在內，不要重複補）：\n' : '') + discarded;
-    }
-    // 載入會清掉存檔失敗的訊息。沒存進去的變更還沒補上，清單要留在畫面上。
-    if (S.owed) {
-      const note = document.getElementById('banner-text').textContent;
-      showBanner((note ? note + '\n\n' : '') +
-        '已載入檔案裡的分數。重新載入之前沒存進去、需要補上的變更：\n' + S.owed +
-        '\n補完並存檔後，再按一次 ↻ 就會收起這則訊息。', 'warn');
+      setOwed(S.owed + (S.owed ? '\n又一次沒存進去的變更（剛才照上面補、還沒存好的也在內，不要重複補）：\n' : '') + discarded);
     }
     rebuildCats();
     setSaveState(loaded ? '已重新載入' : '唯讀');
@@ -871,7 +889,7 @@ async function reloadClass() {
     if (!loaded && S.lastRaw !== null) S.readOnly = wasReadOnly;
     refreshControls();
     // 期間到期的自動存檔被擋下了，補存一次
-    if (isDirty() && !S.saveTimer && !S.saveFailed) doSave();
+    if (isDirty() && !S.saveTimer && (S.saveBlocked || !S.saveFailed)) doSave();
   }
 }
 
@@ -1154,14 +1172,16 @@ function wireControls() {
     if (isDirty()) {
       const go = confirm('有尚未寫入的變更，更換資料夾會捨棄它們。要繼續嗎？');
       if (!go) return;
-      S.savedSeq = S.dataSeq;
-      if (S.saveTimer) { clearTimeout(S.saveTimer); S.saveTimer = null; }
     }
     if (!confirmOwedDone()) return;
-    S.readOnly = true;   // 從這裡開始不能再加分，不然會跟著舊資料夾一起消失
+    // 兩個問題都答完才放手。從這裡開始不能再加分，不然會跟著舊資料夾一起消失
+    S.readOnly = true;
+    S.savedSeq = S.dataSeq;
+    if (S.saveTimer) { clearTimeout(S.saveTimer); S.saveTimer = null; }
 
-    // 清除 IndexedDB 裡記住的目錄 handle
-    await idbDelete(IDB_KEY);
+    // 清除 IndexedDB 裡記住的目錄 handle。等待期間不能按 ↻，不然會把舊資料夾載回來
+    S.switching = true;
+    try { await idbDelete(IDB_KEY); } finally { S.switching = false; }
 
     // 重設連線狀態
     S.dirHandle = null;
@@ -1277,7 +1297,7 @@ function wireControls() {
       return;
     }
     if ((e.key === ' ' || e.key === 'Enter') && panelIsOpen()) {
-      if (tag === 'BUTTON') return; // 讓聚焦按鈕執行自己的動作
+      if (tag === 'BUTTON' || tag === 'SUMMARY') return; // 讓聚焦的按鈕或清單標題執行自己的動作
       const cat = panelCat();
       if (cat && !S.readOnly) award(cat.student.id, CONFIG.AWARD_VALUES[0]);
       e.preventDefault();
