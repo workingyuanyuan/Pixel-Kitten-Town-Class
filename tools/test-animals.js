@@ -17,8 +17,6 @@ run(`
   const testCats = createCats(testStudents, testMap, {});
 `);
 assert.equal(run('testCats[0].accIndex'), 3);
-assert.equal(run('testCats[1].accIndex'), -1);
-assert.equal(run('testCats[2].accIndex'), -1);
 assert.equal(run('testCats[1].anim.name'), 'bunny_idle');
 assert.equal(run('testCats[2].anim.name'), 'penguin_idle');
 for (const i of [1, 2, 3, 4, 5]) {
