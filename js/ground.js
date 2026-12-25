@@ -151,22 +151,16 @@ function buildGround(map, images, mats, W, H) {
   GROUND.cols = map.cols; GROUND.rows = map.rows;
   GROUND.mats = mats;
   GROUND.tileKeys = new Array(map.cols * map.rows);
-  GROUND.canvas = makeGroundCanvas(W, H);
+  GROUND.canvas = makeCanvas(W, H);
   GROUND.img = GROUND.canvas.getContext('2d').createImageData(W, H);
   GROUND.cls = new Uint8Array(W * H);
-  GROUND.wet = makeGroundCanvas(W, H);
+  GROUND.wet = makeCanvas(W, H);
   GROUND.wetImg = GROUND.wet.getContext('2d').createImageData(W, H);
-  GROUND.puddles = makeGroundCanvas(W, H);
+  GROUND.puddles = makeCanvas(W, H);
   if (!GROUND.tuftSheet) GROUND.tuftSheet = buildTuftSheet();
   setGroundWeights(map, mats);
   renderGroundRect(map, images, 0, 0, W, H);
   buildTufts(map);
-}
-
-function makeGroundCanvas(w, h) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  return c;
 }
 
 function setGroundWeights(map, mats) {
@@ -323,7 +317,7 @@ function tilePixels(images, sheet) {
   const img = images[sheet];
   let d = null;
   if (img && img.width) {
-    const c = makeGroundCanvas(img.width, img.height);
+    const c = makeCanvas(img.width, img.height);
     const ctx = c.getContext('2d');
     ctx.drawImage(img, 0, 0);
     d = ctx.getImageData(0, 0, img.width, img.height);
@@ -525,7 +519,7 @@ function buildTuftSheet() {
     [[2, 5], [3, 7], [5, 6], [6, 4]],
   ];
   const [dark, mid, light] = GROUND_COLORS.tuft;
-  const c = makeGroundCanvas(TUFT_W * 3, TUFT_H * shapes.length);
+  const c = makeCanvas(TUFT_W * 3, TUFT_H * shapes.length);
   const ctx = c.getContext('2d');
   shapes.forEach((blades, s) => {
     for (let lean = 0; lean < 3; lean++) {
