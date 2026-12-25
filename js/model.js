@@ -219,7 +219,7 @@ function recentLogFor(data, studentId, n) {
 /* ---------------------------------------------------------------------
  * 加分
  *
- * 回傳 { ok, reason, event, leveledUp, fromLevel, toLevel }
+ * 回傳 { ok, reason, event, leveledUp, toLevel }
  * ok 為 false 時什麼都沒有改變。
  * ------------------------------------------------------------------- */
 function awardXp(data, studentId, delta) {
@@ -231,7 +231,7 @@ function awardXp(data, studentId, delta) {
   // 滿分之後不再累積、不寫紀錄。這是刻意的設計決定：
   // 介面上按鈕會變灰，不讓老師誤以為還在計分。
   if (s.xp >= CONFIG.XP_MAX) {
-    return { ok: false, reason: 'maxed', fromLevel: fromLevel, toLevel: fromLevel };
+    return { ok: false, reason: 'maxed', toLevel: fromLevel };
   }
 
   const applied = Math.min(delta, CONFIG.XP_MAX - s.xp);
@@ -255,7 +255,6 @@ function awardXp(data, studentId, delta) {
     event: event,
     applied: applied,
     leveledUp: toLevel > fromLevel,
-    fromLevel: fromLevel,
     toLevel: toLevel,
   };
 }
@@ -469,7 +468,7 @@ function eventById(data, id) {
 }
 
 /* 復原某一筆加分。
- * 回傳 { ok, reason, student, original, undoEvent, fromLevel, toLevel } */
+ * 回傳 { ok, reason, student, original, undoEvent } */
 function undoEvent(data, eventId) {
   const original = eventById(data, eventId);
   if (!original) return { ok: false, reason: 'not-found' };
@@ -478,9 +477,7 @@ function undoEvent(data, eventId) {
   const student = studentById(data, original.student_id);
   if (!student) return { ok: false, reason: 'student-missing' };
 
-  const fromLevel = levelFromXp(student.xp);
   student.xp = Math.max(0, student.xp - original.delta);
-  const toLevel = levelFromXp(student.xp);
 
   const rec = {
     id: newEventId(data),
@@ -496,7 +493,7 @@ function undoEvent(data, eventId) {
   original.undone = true;      // 標記，不是刪除
   data.updated_at = rec.ts;
 
-  return { ok: true, student, original, undoEvent: rec, fromLevel, toLevel };
+  return { ok: true, student, original, undoEvent: rec };
 }
 
 /* 取消剛剛那次復原（老師改變主意）。
@@ -513,9 +510,7 @@ function cancelUndo(data, undoEventId) {
   if (!student) return { ok: false, reason: 'student-missing' };
 
   const amount = -undoRec.delta;   // 復原是負的，取回來就是正的
-  const fromLevel = levelFromXp(student.xp);
   student.xp = Math.min(CONFIG.XP_MAX, student.xp + amount);
-  const toLevel = levelFromXp(student.xp);
 
   const rec = {
     id: newEventId(data),
@@ -532,5 +527,5 @@ function cancelUndo(data, undoEventId) {
   original.undone = false; // 原本那筆加分重新生效，之後還能再被復原
   data.updated_at = rec.ts;
 
-  return { ok: true, student, original, cancelEvent: rec, fromLevel, toLevel };
+  return { ok: true, student, original, cancelEvent: rec };
 }
