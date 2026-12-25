@@ -60,7 +60,7 @@ async function page() {
     return nodes.get(id);
   };
   const noop = () => {}, off = () => false;
-  const p = { confirms: [], answer: () => true, picks: null, get, text: id => get(id).textContent };
+  const p = { confirms: [], answer: () => true, picks: null, rebuilt: noop, get, text: id => get(id).textContent };
   const window = { ...element(), showDirectoryPicker: async () => p.picks.handle };
   const ctx = vm.createContext({
     window, document: { ...element(), getElementById: get, createElement: element, querySelectorAll: () => [] },
@@ -80,7 +80,8 @@ async function page() {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../js', file + '.js'), 'utf8'), ctx, { filename: file + '.js' });
   }
   // 只拿掉畫面：重建貓、排版、調色盤
-  ctx.rebuildCats = ctx.layout = ctx.watchStageSize = ctx.buildPalette = noop;
+  ctx.layout = ctx.watchStageSize = ctx.buildPalette = noop;
+  ctx.rebuildCats = () => p.rebuilt();
   let remembered = null;
   ctx.idbGet = async () => remembered;
   ctx.idbSet = async (key, handle) => { remembered = handle; };
@@ -308,6 +309,33 @@ test('while another class is loading, the old map can be neither edited nor save
   await settle();
   assert.equal(d.files.get('map-b.json'), bMap);
   assert.equal(p.count(), JSON.parse(bMap).objects.length);
+});
+
+test('reload shows the new scores without waiting for a slow map file', async () => {
+  const d = disk({ 'a.json': klass('a'), 'map-a.json': await mapText(2) }), p = await page();
+  await p.connect(d);
+  const shown = [], release = Promise.withResolvers();
+  p.rebuilt = () => shown.push(p.S.data);
+  d.hook = (op, key) => op === 'read' && key === 'map-a.json' ? release.promise : null;
+  await p.click('btn-reload');
+  assert.equal(p.S.mapFile.state, 'loading');
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0], p.S.data);          // 貓和分數是同一份
+  release.resolve();
+  await settle();
+  assert.equal(shown.length, 1);             // 地圖沒變就不用再重建一次
+  assert.equal(p.text('save-state'), '已重新載入');
+});
+
+test('an edit still counts as unsaved when the cats cannot be rebuilt yet', async () => {
+  const p = await page(), d = disk({ 'a.json': klass('a') });
+  p.rebuilt = () => { throw new TypeError('名單還沒讀到'); };
+  assert.throws(() => p.place(1));
+  p.rebuilt = () => {};
+  const mine = p.count();
+  assert.equal(p.leaving(), true);
+  await p.connect(d);
+  assert.equal(p.count(), mine);
 });
 
 test('edits made while the map is being written reach the file', async () => {

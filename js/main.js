@@ -1044,8 +1044,11 @@ async function reloadClass() {
     if (discarded) {
       setOwed(S.owed + (S.owed ? '\n又一次沒存進去的變更（剛才照上面補、還沒存好的也在內，不要重複補）：\n' : '') + discarded);
     }
-    await loadMap({ keep: true });
+    // 分數一載入就換上新的貓。地圖檔可能讀很久，期間加分不能對著舊的貓和舊的面板
     rebuildCats();
+    const shown = S.map;
+    await loadMap({ keep: true });
+    if (S.map !== shown) rebuildCats();
     setSaveState(withMapNote(loaded ? '已重新載入' : '唯讀'));
   } finally {
     S.switching = false;
@@ -1232,13 +1235,14 @@ async function boot() {
   layout();
   watchStageSize();
   initMapEdit({
-    onChange: () => { rebuildCats(); markMapEdited(); },
+    // 先記下有編輯：啟動途中名單還沒讀到時，重建貓會拋錯
+    onChange: () => { markMapEdited(); rebuildCats(); },
     onSave: () => saveMap(),
     onRegenerate: () => {
       if (!mapEditable()) return;
       S.map = generateMap(Date.now() & 0x7fffffff, CONFIG.MAP_COLS, CONFIG.MAP_ROWS);
-      rebuildCats();
       markMapEdited();
+      rebuildCats();
     },
   });
 
@@ -1280,6 +1284,7 @@ function wireControls() {
       return;
     }
     S.switching = true;   // 換資料夾途中不能再按一次，也不能把地圖存到舊資料夾
+    setSaveState('連接中…');
     try {
       let handle;
       if (S.pendingHandle) {
