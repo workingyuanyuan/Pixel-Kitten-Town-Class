@@ -210,6 +210,14 @@ async function writeClassText(dirHandle, classId, text) {
   await writeFileText(fileHandle, text);
 }
 
+/* 同一個網址開的分頁輪流「比對、備份、寫入」，不會兩邊都比對通過才先後寫入。
+ * 等待授權時不可以拿著這把鎖，其他分頁會一直等。
+ * 連接埠不同的視窗與其他程式不受這把鎖管，靠寫入前的比對擋下。 */
+async function withSaveLock(classId, fn) {
+  const locks = typeof navigator === 'undefined' ? null : navigator.locks;
+  return locks ? locks.request('pixel-town-save-' + classId, fn) : fn();
+}
+
 // 只有 write 成功才 close。失敗時嘗試中止串流，保留原始錯誤。
 async function writeFileText(fileHandle, text) {
   const writable = await fileHandle.createWritable();

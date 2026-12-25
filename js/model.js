@@ -279,6 +279,55 @@ function awardXp(data, studentId, delta) {
   };
 }
 
+/* 跟上次讀到或寫出的原文 raw 比，data 多了哪些變更（存檔被擋下時列給老師看）。
+ * diskRaw 是檔案現在的原文：已經在檔案裡的不列，老師照清單補才不會加兩次。
+ * 回傳 [{ student, items: ['＋2', '登記 1 筆'] }]，沒有要補的學生不會出現。
+ * 只寫登記幾筆、不寫事由，因為這段文字會留在全班看得到的畫面上。 */
+function unsavedChanges(raw, data, diskRaw = raw) {
+  const base = JSON.parse(raw) || {};
+  const saved = (Array.isArray(base.log) ? base.log : []).filter((e) => e && typeof e === 'object').length;
+  const before = normalizeData(base, data.class_id).data;
+  const disk = diskRaw === raw ? before : normalizeData(JSON.parse(diskRaw), data.class_id).data;
+  const onDisk = new Map(disk.log.map((e) => [e.id, e]));
+  // 兩個分頁可能剛好抽到同一個紀錄 id，學生、時間、分數都一樣才算同一筆
+  const key = (e) => [e.id, e.ts, e.student_id, e.delta, e.xp_after, e.undo_of].join('|');
+  const landedKeys = new Set(disk.log.map(key));
+  const landed = (e) => landedKeys.has(key(e));
+  // 紀錄只追加，所以這個分頁多出來的就是陣列尾端那幾筆
+  const added = data.log.slice(saved);
+  const addedIds = new Set(added.map((e) => e.id));
+  // 檔案裡缺 id 的學生每次讀都會拿到新的 id，這時改用座號對
+  const find = (d, s) => studentById(d, s.id) || d.students.find((x) => x.seat === s.seat) || null;
+  // 上次讀寫之後，另一邊做過同一個復原或撤銷
+  const undoneBefore = new Set(before.log.filter((e) => e.undone).map((e) => e.id));
+  const doneThere = (e) => !!e.undo_of && !e.undone && !undoneBefore.has(e.undo_of) && !!onDisk.get(e.undo_of)?.undone;
+  const out = [];
+  for (const student of data.students) {
+    const mine = added.filter((e) => e.student_id === student.id);
+    const items = [];
+    const old = find(before, student), now = find(disk, student);
+    // 用每一筆前後的分數相減，不用 e.delta：到達上限時，取消復原記下的分數可能比實際補回的多
+    let xp = old ? old.xp : mine.length ? mine[0].xp_after - mine[0].delta : 0;
+    let delta = 0;
+    for (const e of mine) {
+      if (!landed(e) && !doneThere(e)) delta += e.xp_after - xp;
+      xp = e.xp_after;
+    }
+    if (delta) items.push(delta > 0 ? `＋${delta}` : `－${-delta}`);
+    // 登記之後又撤銷、兩筆都沒存進去的，等於沒發生
+    const notes = mine.filter((e) => isNote(e) && !e.undone && !landed(e)).length;
+    const undone = mine.filter((e) => isNoteUndo(e) && !landed(e) && !doneThere(e) &&
+      (!addedIds.has(e.undo_of) || onDisk.has(e.undo_of))).length;
+    if (notes) items.push(`登記 ${notes} 筆`);
+    if (undone) items.push(`撤銷登記 ${undone} 筆`);
+    const differs = (pick) => old && pick(old) !== pick(student) && !(now && pick(now) === pick(student));
+    if (differs((s) => s.isHelper)) items.push(student.isHelper ? '設為小老師' : '取消小老師');
+    if (differs((s) => JSON.stringify(s.appearance))) items.push('換形象');
+    if (items.length) out.push({ student, items });
+  }
+  return out;
+}
+
 /* 從 sinceMs 這個時間點之後，每位學生淨加了幾分（今日之星用）。
  * 加分、復原、取消復原都算進去，所以按錯再復原會互相抵銷。
  * 沒有時間或時間看不懂的舊紀錄一律不算。

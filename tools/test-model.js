@@ -114,5 +114,71 @@ ctx.awardXp(d, h1, 1);
 const sameSecond = Date.parse(d.log[2].ts);
 check('跟開網頁同一秒加的分照算', ctx.gainsSince(d, sameSecond)[h1] === 1);
 
+console.log('\n=== 還沒存進檔案的變更 ===');
+d = ctx.createFreshData('t', 3);
+const [k1, k2, k3] = d.students.map(s => s.id);
+ctx.awardXp(d, k1, 1);
+const savedNote = ctx.logNote(d, k3, '合成').event.id;
+const savedRaw = JSON.stringify(d);
+check('沒有變更時是空的', ctx.unsavedChanges(savedRaw, d).length === 0);
+ctx.awardXp(d, k2, 1); ctx.awardXp(d, k2, 1); ctx.logNote(d, k2, '合成');
+ctx.undoEvent(d, d.log[0].id);
+ctx.undoNote(d, savedNote);
+d.students[2].isHelper = true;
+d.students[2].appearance = { species: 'cow', base: 0, accessory: -1 };
+const unsaved = ctx.unsavedChanges(savedRaw, d).map(c => c.student.id + ' ' + c.items.join(','));
+check('只列檔案裡沒有的加分、復原、登記與標記', JSON.stringify(unsaved) === JSON.stringify([
+  k1 + ' －1', k2 + ' ＋2,登記 1 筆', k3 + ' 撤銷登記 1 筆,設為小老師,換形象',
+]), unsaved);
+
+// 檔案現在的內容已經有的變更不再列，老師照清單補才不會重複
+const other = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+ctx.undoEvent(other, other.log[0].id);
+ctx.undoNote(other, savedNote);
+other.students[2].isHelper = true;
+const rest = ctx.unsavedChanges(savedRaw, d, JSON.stringify(other)).map(c => c.student.id + ' ' + c.items.join(','));
+check('另一邊做過的復原、撤銷與標記不再列', JSON.stringify(rest) === JSON.stringify([
+  k2 + ' ＋2,登記 1 筆', k3 + ' 換形象',
+]), rest);
+check('自己的內容其實已經寫進檔案時是空的', ctx.unsavedChanges(savedRaw, d, JSON.stringify(d)).length === 0);
+// 兩個分頁抽到同一個紀錄 id：對方的紀錄不能當成自己的已經存好
+const clash = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+ctx.awardXp(clash, k3, 1);
+const mineClash = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+ctx.awardXp(mineClash, k2, 1);
+clash.log[2].id = mineClash.log[2].id;
+check('紀錄 id 剛好相同時仍列出自己沒存的分數',
+  ctx.unsavedChanges(savedRaw, mineClash, JSON.stringify(clash)).map(c => c.student.id + ' ' + c.items.join()).join() === k2 + ' ＋1');
+// 滿分時取消復原：紀錄寫 ＋1，分數其實沒變
+const full = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+full.students[0].xp = ctx.CONFIG.XP_MAX; full.log[0].xp_after = ctx.CONFIG.XP_MAX;
+const fullRaw = JSON.stringify(full);
+const undo = ctx.undoEvent(full, full.log[0].id);
+ctx.awardXp(full, k1, 1);
+ctx.cancelUndo(full, undo.undoEvent.id);
+check('滿分時復原、加分、取消復原，已寫進檔案就沒有要補的',
+  full.log.length === 5 && full.students[0].xp === ctx.CONFIG.XP_MAX && ctx.unsavedChanges(fullRaw, full, JSON.stringify(full)).length === 0);
+check('同樣的操作沒寫進檔案時也不用補', ctx.unsavedChanges(fullRaw, full).length === 0);
+// 存好的復原取消後又再復原一次：分數沒變，另一邊改了別的也不能列出 ＋1
+const again = ctx.normalizeData(JSON.parse(savedRaw), 'x').data;
+const firstUndo = ctx.undoEvent(again, again.log[0].id).undoEvent.id;
+const againRaw = JSON.stringify(again);
+ctx.cancelUndo(again, firstUndo); ctx.undoEvent(again, again.log[0].id);
+const againDisk = ctx.normalizeData(JSON.parse(againRaw), 'x').data;
+ctx.awardXp(againDisk, k3, 1);
+check('取消復原後再復原一次，沒有要補的', again.log.length === 5 &&
+  ctx.unsavedChanges(againRaw, again, JSON.stringify(againDisk)).length === 0);
+const undoneNote = JSON.parse(savedRaw);
+const n = ctx.normalizeData(undoneNote, 'x').data;
+ctx.undoNote(n, ctx.logNote(n, k2, '合成').event.id);
+check('登記後又撤銷、都沒存的不列', ctx.unsavedChanges(savedRaw, n).length === 0);
+const noId = JSON.parse(savedRaw);
+delete noId.students[1].id; noId.log = [];
+const noIdRaw = JSON.stringify(noId);
+const repaired = ctx.normalizeData(noId, 'x').data;
+repaired.students[1].isHelper = true;
+ctx.awardXp(repaired, repaired.students[1].id, 1);
+check('檔案裡缺 id 的學生也列得出來', ctx.unsavedChanges(noIdRaw, repaired).map(c => c.items.join(',')).join() === '＋1,設為小老師');
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

@@ -287,9 +287,10 @@ html, body {
 
 /* ---------------- 錯誤橫幅 ---------------- */
 
+/* 在工具列下面：訊息會請老師按工具列的 ↻，不能把它蓋住。 */
 #banner {
   position: fixed;
-  top: 0;
+  top: 48px;
   left: 0;
   right: 0;
   padding: 13px 20px;
@@ -300,10 +301,17 @@ html, body {
   font-weight: 600;
   line-height: 1.6;
   z-index: 50;
+  /* 清單很長時在橫幅裡捲動，才看得到最後一筆，也不會蓋住要補分的貓 */
+  max-height: 40vh;
+  overflow-y: auto;
 }
 
-#banner-text, #save-error-text { white-space: pre-wrap; }
+#banner-text, #save-error-text, #owed-text { white-space: pre-wrap; }
 #banner[hidden] { display: none; }
+/* 分欄讓全班的清單也不會太長；只剩收合的清單時橫幅縮到字的寬度 */
+#owed-text { columns: 260px; }
+#owed summary { cursor: pointer; }
+#banner:has(#owed:not([open]):not([hidden])):has(#banner-text:empty) { right: auto; padding: 4px 12px; }
 
 /* 琥珀是警告，磚紅是錯誤。都不用鮮紅色 —— 那是投影在全班面前的畫面。 */
 #banner.warn  { background: #e0b45c; }
