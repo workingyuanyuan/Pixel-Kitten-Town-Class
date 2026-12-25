@@ -166,9 +166,7 @@ function openNoteModal() {
   if (!P.cat || S.readOnly) return;
   NOTE.studentId = P.cat.student.id;
 
-  const s = P.cat.student;
-  document.getElementById('note-who').textContent =
-    s.name && s.name.trim() ? `${s.seat}號 ${s.name}` : '座號 ' + s.seat;
+  document.getElementById('note-who').textContent = studentLabel(P.cat.student);
 
   NOTE.input.value = '';
   NOTE.modal.hidden = false;
