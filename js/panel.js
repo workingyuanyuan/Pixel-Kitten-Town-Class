@@ -292,6 +292,10 @@ function renderLog(student) {
     const li = document.createElement('li');
     li.className = 'log-row' + (e.undone ? ' undone' : '');
 
+    const time = document.createElement('span');
+    time.className = 'log-time';
+    time.textContent = fmtTime(e.ts);
+
     /* 登記紀錄長得跟加分紀錄不一樣：
      * 分數欄改成「登記」標籤，並且把事由整段顯示出來。
      * 這一整區就是老師期末被質疑時要拿出來的東西，所以寧可佔版面。 */
@@ -301,10 +305,6 @@ function renderLog(student) {
       const kind = document.createElement('span');
       kind.className = 'log-kind';
       kind.textContent = isNoteUndo(e) ? '已撤銷' : '登記';
-
-      const time = document.createElement('span');
-      time.className = 'log-time';
-      time.textContent = fmtTime(e.ts);
 
       const head = document.createElement('div');
       head.className = 'log-note-head';
@@ -333,10 +333,6 @@ function renderLog(student) {
     const delta = document.createElement('span');
     delta.className = 'log-delta';
     delta.textContent = (e.delta > 0 ? '＋' : '') + e.delta;
-
-    const time = document.createElement('span');
-    time.className = 'log-time';
-    time.textContent = fmtTime(e.ts);
 
     li.appendChild(delta);
     li.appendChild(time);
