@@ -10,32 +10,13 @@ sys.stdout.reconfigure(encoding='utf-8')
 sys.stderr.reconfigure(encoding='utf-8')
 
 def get_config():
-    config_path = 'js/config.js'
-    titles = [
-        '新來的貓', '好奇的貓', '學徒貓', '認真的貓', '熟練的貓',
-        '可靠的貓', '厲害的貓', '資深的貓', '大師貓', '傳說中的貓', '小鎮之光'
-    ]
-    max_level = 10
-    xp_per_level = 3
-    
-    if os.path.exists(config_path):
-        with open(config_path, 'r', encoding='utf-8') as f:
-            content = f.read()
-            
-            m_max = re.search(r'MAX_LEVEL:\s*(\d+)', content)
-            if m_max:
-                max_level = int(m_max.group(1))
-                
-            m_xp = re.search(r'XP_PER_LEVEL:\s*(\d+)', content)
-            if m_xp:
-                xp_per_level = int(m_xp.group(1))
-                
-            m_titles = re.search(r'LEVEL_TITLES:\s*\[(.*?)\]', content, re.DOTALL)
-            if m_titles:
-                titles_str = m_titles.group(1)
-                found_titles = re.findall(r"'(.*?)'", titles_str)
-                if found_titles:
-                    titles = found_titles
+    config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'js', 'config.js')
+    with open(config_path, 'r', encoding='utf-8') as f:
+        content = f.read()
+
+    max_level = int(re.search(r'MAX_LEVEL:\s*(\d+)', content).group(1))
+    xp_per_level = int(re.search(r'XP_PER_LEVEL:\s*(\d+)', content).group(1))
+    titles = re.findall(r"'(.*?)'", re.search(r'LEVEL_TITLES:\s*\[(.*?)\]', content, re.DOTALL).group(1))
 
     return max_level, xp_per_level, titles
 
