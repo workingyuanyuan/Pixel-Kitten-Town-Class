@@ -443,15 +443,8 @@ function award(studentId, delta) {
     playAward(cat, result.applied);
     if (result.leveledUp) playLevelUp(cat);
   }
-  // 加分會讓加分次數增加，可能剛好把瞌睡狀態解除掉
-  refreshDrowsy(studentId);
-  refreshTodayStar();
-  if (panelIsOpen() && panelCat() && panelCat().student.id === studentId) {
-    refreshPanel();
-    if (result.leveledUp) flashLevelUp(result.toLevel);
-  }
-  scheduleSave();
-  refreshControls();
+  afterMutation(studentId);
+  if (result.leveledUp && panelIsOpen() && panelCat().student.id === studentId) flashLevelUp(result.toLevel);
 }
 
 /* ---------------------------------------------------------------------
@@ -468,14 +461,9 @@ function logNoteFor(studentId, reason) {
   const cat = S.cats.find((c) => c.student.id === studentId);
   if (cat) playNote(cat);
 
-  refreshDrowsy(studentId);
-  if (panelIsOpen() && panelCat() && panelCat().student.id === studentId) refreshPanel();
-
+  afterMutation(studentId);
   const s = studentById(S.data, studentId);
   showToast(`已登記：${studentLabel(s)}　${r.event.reason}`, null, null);
-
-  scheduleSave();
-  refreshControls();
 }
 
 /* 撤銷一筆登記。與加分的復原一樣是追加紀錄，原紀錄永遠留在檔案裡。 */
@@ -484,7 +472,6 @@ function undoNoteFor(eventId) {
   const r = undoNote(S.data, eventId);
   if (!r.ok) return;
 
-  refreshDrowsy(r.student.id);
   afterMutation(r.student.id);
   showToast(`已撤銷登記：${studentLabel(r.student)}　${r.original.reason}`, null, null);
 }
