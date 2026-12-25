@@ -279,6 +279,17 @@ async function makeDailyBackup(dirHandle, classId, rawTextBeforeWrite) {
   return needsWrite;
 }
 
+/* 老師選了用畫面上的地圖取代別處存的那一份。當天可能已經備份過，每日備份就不會再寫，
+ * 所以另存一份。檔名跟匯入備份一樣帶時間，不會被自動清掉。 */
+async function backupReplaced(dirHandle, classId, rawText) {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  const stamp = todayStamp().replaceAll('-', '') + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+  const backupsDir = await dirHandle.getDirectoryHandle('backups', { create: true });
+  const fh = await backupsDir.getFileHandle(`${classId}-replaced-${stamp}.json`, { create: true });
+  await writeFileText(fh, rawText);
+}
+
 async function pruneBackups(backupsDir, classId, keep) {
   const prefix = `${classId}-`;
   const names = [];
