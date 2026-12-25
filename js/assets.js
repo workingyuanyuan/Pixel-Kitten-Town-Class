@@ -78,8 +78,7 @@ async function loadAllAssets() {
     tiles: tiles,
     bases: bases,
     accessories: accessories,
-    animals: animals,
-    missing: missing
+    animals: animals
   };
 }
 
