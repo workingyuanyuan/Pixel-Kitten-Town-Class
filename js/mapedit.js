@@ -46,8 +46,6 @@ function initMapEdit(handlers) {
   ED.onSave = handlers.onSave;
   ED.onRegenerate = handlers.onRegenerate;
 
-  const root = document.getElementById('editor');
-
   document.getElementById('ed-close').addEventListener('click', () => setMapEdit(false));
   document.getElementById('ed-save').addEventListener('click', () => ED.onSave && ED.onSave());
   document.getElementById('ed-regen').addEventListener('click', () => {
