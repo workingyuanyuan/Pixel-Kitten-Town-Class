@@ -10,6 +10,16 @@ const main = 'synthetic.json';
 const today = 'backups/synthetic-2026-12-19.json';
 const prior = 'backups/synthetic-2026-12-18.json';
 const other = 'other.json';
+// 模擬另一個分頁或程式：同一位學生多了 1 分與一筆登記
+const editedElsewhere = raw => {
+  const data = JSON.parse(raw);
+  data.students[0].xp += 1;
+  data.log.push(
+    { id: 'other-award', ts: '', student_id: 'synthetic-01', delta: 1, xp_after: 1, reason: '', undone: false },
+    { id: 'other-note', ts: '', student_id: 'synthetic-01', delta: 0, xp_after: 1, reason: '合成', undone: false, kind: 'note' },
+  );
+  return JSON.stringify(data, null, 2);
+};
 const nextTurn = () => new Promise(resolve => setImmediate(resolve));
 
 async function fixture(t) {
@@ -20,6 +30,7 @@ async function fixture(t) {
   let deny;
   let writePause;
   let retryClickActive = false;
+  let acceptConfirm = false;
   let requestPermission = () => 'denied';
   function operation(op, name) {
     const key = op + ' ' + name;
@@ -99,7 +110,7 @@ async function fixture(t) {
   const ctx = vm.createContext({
     window, document, appearanceEditorOpen: off, noteModalOpen: off,
     editKeyDown: off, lotteryActive: off, panelIsOpen: () => true,
-    confirm: message => { confirmations.push(message); return false; },
+    confirm: message => { confirmations.push(message); return acceptConfirm; },
     panelCat: () => ({ student: state.data.students[0] }),
     refreshPanel: noop, flashLevelUp: noop, closePanel: noop, hideToast: noop,
     setTimeout: (fn, delay) => ({ fn, delay }), clearTimeout: noop,
@@ -147,7 +158,7 @@ async function fixture(t) {
     document.visibilitychange();
   };
   return {
-    files, raw, state, get, settle, permissionRequests, confirmations, showBanner: ctx.showBanner,
+    ctx, files, raw, state, get, settle, acceptConfirm() { acceptConfirm = true; }, permissionRequests, confirmations, showBanner: ctx.showBanner,
     fireSaveTimer, hidePage,
     trace: () => last,
     block(key) { deny = key; },
@@ -436,6 +447,85 @@ for (const action of ['edited', 'deleted']) {
     f.saved(1);
     assert.equal(f.files.get(today), f.raw);
     assert.equal(f.permissionRequests.length, 1);
+  });
+}
+
+test('a normal save leaves a class file changed elsewhere alone and lists what is unsaved', async t => {
+  const f = await fixture(t);
+  const external = editedElsewhere(f.raw);
+  f.files.set(main, external);
+  f.award();
+  await f.tick();
+  assert.equal(f.files.get(main), external);
+  assert.equal(f.files.has(today), false);
+  assert.equal(f.get('save-state').textContent, '存檔失敗');
+  assert.equal(f.get('banner').hidden, false);
+  assert.match(f.get('save-error-text').textContent, /座號 1　＋1/);
+  f.assertUnloadWarning(true);
+  f.award();
+  await f.tick();
+  assert.equal(f.files.get(main), external);
+  assert.match(f.get('save-error-text').textContent, /座號 1　＋2/);
+
+  // 載入之後清單還在，補上去的分數與另一邊的分數都在檔案裡
+  f.acceptConfirm();
+  await f.get('btn-reload').click();
+  await f.settle();
+  assert.equal(f.state.data.students[0].xp, 1);
+  assert.match(f.get('banner-text').textContent, /座號 1　＋2/);
+  f.award();
+  f.award();
+  await f.tick();
+  const saved = JSON.parse(f.files.get(main));
+  assert.equal(saved.students[0].xp, 3);
+  assert.deepEqual(saved.log.slice(0, 2).map(e => e.id), ['other-award', 'other-note']);
+  assert.equal(saved.log.length, 4);
+  assert.equal(f.files.get(today), external);
+  assert.match(f.get('save-state').textContent, /^已存檔/);
+
+  await f.get('btn-reload').click();
+  await f.settle();
+  assert.equal(f.get('banner').hidden, true);
+});
+
+test('a save that waited for another tab compares the file after that tab has written', async t => {
+  const f = await fixture(t);
+  const turn = Promise.withResolvers();
+  f.ctx.navigator = { locks: { request: async (name, fn) => { await turn.promise; return fn(); } } };
+  f.award();
+  f.fireSaveTimer();
+  await nextTurn();
+  const external = editedElsewhere(f.raw);
+  f.files.set(main, external);
+  turn.resolve();
+  await nextTurn();
+  await f.settle();
+  assert.equal(f.files.get(main), external);
+  assert.equal(f.get('save-state').textContent, '存檔失敗');
+});
+
+for (const [label, broken] of [['deleted', undefined], ['corrupt', '{']]) {
+  test(`a ${label} class file is not replaced, and reload keeps the scores on screen`, async t => {
+    const f = await fixture(t);
+    f.award();
+    await f.tick();
+    f.saved(1);
+    const good = f.files.get(main);
+    if (broken === undefined) f.files.delete(main);
+    else f.files.set(main, broken);
+    f.award();
+    f.fireSaveTimer();
+    await nextTurn();
+    assert.equal(f.files.get(main), broken);
+    f.acceptConfirm();
+    await f.get('btn-reload').click();
+    assert.equal(f.files.get(main), broken);
+    assert.equal(f.state.data.students[0].xp, 2);
+    assert.equal(f.state.readOnly, false);
+    assert.equal(f.get('banner').hidden, false);
+    f.files.set(main, good);
+    await f.retry();
+    f.saved(2);
   });
 }
 

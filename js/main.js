@@ -348,39 +348,64 @@ async function doSave({ reauthorize = false } = {}) {
       if (!(await confirmDataDir(S.dirHandle))) throw new Error('未取得資料夾寫入權限');
     }
     setSaveState('存檔中…');
-    // 故障可能持續一段時間。只比對原文，不把磁碟資料載入記憶體。
-    if (S.saveFailed) {
-      const disk = await readClassFile(S.dirHandle, currentClassId());
-      if (disk.status === 'error') throw disk.error;
-      if (disk.status !== 'ok' || disk.raw !== S.lastRaw) {
-        throw new Error('原班級檔案已變更或遺失，已停止覆寫。請先確認檔案內容。');
-      }
-    }
     // 只要序號還沒追上就繼續寫。老師在寫入過程中又按了加分時，
     // 這個迴圈會再跑一輪，不會漏掉。
     while (isDirty()) {
-      const seq = S.dataSeq;
-      // 在同步的這一瞬間定版，之後 S.data 再怎麼變都跟這次寫入無關
-      const text = JSON.stringify(S.data, null, 2);
+      await withSaveLock(currentClassId(), async () => {
+        // 每次寫入前都要看檔案還是不是上次讀到的樣子。另一個分頁、匯入名單的程式
+        // 或編輯器可能剛改過它，直接寫會把那邊的分數蓋掉。
+        // 只比對原文，不把磁碟資料載入記憶體。
+        const disk = await readClassFile(S.dirHandle, currentClassId());
+        if (disk.status === 'error') throw disk.error;
+        if (disk.status !== 'ok' || disk.raw !== S.lastRaw) throw fileChangedError(disk.status);
 
-      // 備份的是「寫入之前」的內容，不是新內容，這樣誤操作才救得回來
-      await makeDailyBackup(S.dirHandle, currentClassId(), S.lastRaw);
-      await writeClassText(S.dirHandle, currentClassId(), text);
+        const seq = S.dataSeq;
+        // 在同步的這一瞬間定版，之後 S.data 再怎麼變都跟這次寫入無關
+        const text = JSON.stringify(S.data, null, 2);
 
-      S.lastRaw = text;
-      S.savedSeq = seq;   // 只認這次寫出去的版本，不是「現在」的版本
+        // 備份的是「寫入之前」的內容，不是新內容，這樣誤操作才救得回來
+        await makeDailyBackup(S.dirHandle, currentClassId(), S.lastRaw);
+        await writeClassText(S.dirHandle, currentClassId(), text);
+
+        S.lastRaw = text;
+        S.savedSeq = seq;   // 只認這次寫出去的版本，不是「現在」的版本
+      });
     }
     if (S.saveFailed) setSaveError('');
     setSaveState('已存檔 ' + new Date().toLocaleTimeString('zh-TW', { hour12: false }));
   } catch (e) {
     console.error('寫入失敗', e);
-    setSaveState('存檔失敗');
-    setSaveError('存檔失敗：' + (e && e.message) +
-      '\n變更仍在記憶體中，請勿關閉或重新載入。排除問題後再試一次。');
+    showSaveFailure(e);
   } finally {
     retry.disabled = false;
     S.saving = false;
   }
+}
+
+function showSaveFailure(e) {
+  setSaveState('存檔失敗');
+  setSaveError('存檔失敗：' + (e && e.message) + '\n' + ((e && e.advice) ||
+    '變更仍在記憶體中，請勿關閉或重新載入。排除問題後再試一次。'));
+}
+
+/* 班級檔不是上次讀到的樣子，停止寫入。兩邊的分數都要留著：
+ * 檔案不動，這個分頁還沒存進去的部分列給老師看，讓他重新載入之後補上。 */
+function fileChangedError(status) {
+  const err = new Error('原班級檔案已變更或遺失，已停止覆寫。');
+  if (status === 'missing') {
+    err.advice = '資料夾裡找不到這個班級的檔案。請勿關閉網頁，把檔案放回原處後再試一次。';
+  } else if (status === 'corrupt') {
+    err.advice = '檔案現在的內容無法解析。請勿關閉網頁，先用文字編輯器修好檔案再試一次。';
+  } else {
+    err.advice = '可能是另一個分頁開著同一班，或檔案被其他程式改過。\n' +
+      '請按工具列的 ↻ 載入檔案裡的最新分數，再補上這個分頁沒存進去的變更：\n' + unsavedText();
+  }
+  return err;
+}
+
+function unsavedText() {
+  return unsavedChanges(S.lastRaw, S.data)
+    .map((c) => `  · ${studentLabel(c.student)}　${c.items.join('、')}`).join('\n');
 }
 
 /* 關頁前務必把還沒寫的變更擠出去。 */
@@ -1041,14 +1066,30 @@ function wireControls() {
 
   document.getElementById('btn-reload').addEventListener('click', async () => {
     if (S.saving || S.switching) return;
+    let discarded = '';
     if (isDirty()) {
+      // 檔案不見或壞掉時，畫面上這份可能是唯一完整的分數。載入會換成空白名單，所以不載入。
+      const disk = await readClassFile(S.dirHandle, currentClassId());
+      if (S.saving || S.switching) return;
+      if (disk.status !== 'ok') {
+        showSaveFailure(disk.status === 'error' ? disk.error : fileChangedError(disk.status));
+        return;
+      }
       const go = confirm('有尚未寫入的變更，重新載入會捨棄它們。要繼續嗎？');
       if (!go) return;
+      if (S.saveFailed) discarded = unsavedText();
       S.savedSeq = S.dataSeq;   // 明確捨棄
       setSaveError('');
       if (S.saveTimer) { clearTimeout(S.saveTimer); S.saveTimer = null; }
     }
-    await loadFromDisk();
+    const ok = await loadFromDisk();
+    // 載入會清掉存檔失敗的訊息。沒存進去的變更還沒補上，清單要留在畫面上。
+    if (ok && discarded) {
+      const note = document.getElementById('banner-text').textContent;
+      showBanner((note ? note + '\n\n' : '') +
+        '已載入檔案裡的分數。重新載入之前沒存進去、需要補上的變更：\n' + discarded +
+        '\n補完並存檔後，再按一次 ↻ 就會收起這則訊息。', 'warn');
+    }
     rebuildCats();
     refreshControls();
     setSaveState('已重新載入');

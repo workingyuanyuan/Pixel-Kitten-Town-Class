@@ -114,5 +114,22 @@ ctx.awardXp(d, h1, 1);
 const sameSecond = Date.parse(d.log[2].ts);
 check('跟開網頁同一秒加的分照算', ctx.gainsSince(d, sameSecond)[h1] === 1);
 
+console.log('\n=== 還沒存進檔案的變更 ===');
+d = ctx.createFreshData('t', 3);
+const [k1, k2, k3] = d.students.map(s => s.id);
+ctx.awardXp(d, k1, 1);
+const savedNote = ctx.logNote(d, k3, '合成').event.id;
+const savedRaw = JSON.stringify(d);
+check('沒有變更時是空的', ctx.unsavedChanges(savedRaw, d).length === 0);
+ctx.awardXp(d, k2, 1); ctx.awardXp(d, k2, 1); ctx.logNote(d, k2, '合成');
+ctx.undoEvent(d, d.log[0].id);
+ctx.undoNote(d, savedNote);
+d.students[2].isHelper = true;
+d.students[2].appearance = { species: 'cow', base: 0, accessory: -1 };
+const unsaved = ctx.unsavedChanges(savedRaw, d).map(c => c.student.id + ' ' + c.items.join(','));
+check('只列檔案裡沒有的加分、復原、登記與標記', JSON.stringify(unsaved) === JSON.stringify([
+  k1 + ' －1', k2 + ' ＋2,登記 1 筆', k3 + ' 撤銷登記 1 筆,設為小老師,換形象',
+]), unsaved);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

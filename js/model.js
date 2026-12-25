@@ -279,6 +279,32 @@ function awardXp(data, studentId, delta) {
   };
 }
 
+/* 跟檔案原文 raw 比，data 多了哪些變更（存檔被擋下時列給老師看）。
+ * 紀錄只追加，所以多出來的就是陣列尾端那幾筆。
+ * 回傳 [{ student, items: ['＋2', '登記 1 筆'] }]，沒有變動的學生不會出現。
+ * 只寫登記幾筆、不寫事由，因為這段文字會留在全班看得到的畫面上。 */
+function unsavedChanges(raw, data) {
+  const base = JSON.parse(raw);
+  const saved = (Array.isArray(base.log) ? base.log : []).filter((e) => e && typeof e === 'object').length;
+  const before = normalizeData(base, data.class_id).data;
+  const added = data.log.slice(saved);
+  const out = [];
+  for (const student of data.students) {
+    const mine = added.filter((e) => e.student_id === student.id);
+    const items = [];
+    const delta = mine.reduce((sum, e) => sum + e.delta, 0);
+    const notes = mine.filter(isNote).length, undone = mine.filter(isNoteUndo).length;
+    if (delta) items.push(delta > 0 ? `＋${delta}` : `－${-delta}`);
+    if (notes) items.push(`登記 ${notes} 筆`);
+    if (undone) items.push(`撤銷登記 ${undone} 筆`);
+    const old = studentById(before, student.id);
+    if (old && old.isHelper !== student.isHelper) items.push(student.isHelper ? '設為小老師' : '取消小老師');
+    if (old && JSON.stringify(old.appearance) !== JSON.stringify(student.appearance)) items.push('換形象');
+    if (items.length) out.push({ student, items });
+  }
+  return out;
+}
+
 /* 從 sinceMs 這個時間點之後，每位學生淨加了幾分（今日之星用）。
  * 加分、復原、取消復原都算進去，所以按錯再復原會互相抵銷。
  * 沒有時間或時間看不懂的舊紀錄一律不算。
