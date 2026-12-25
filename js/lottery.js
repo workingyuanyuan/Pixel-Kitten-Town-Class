@@ -102,7 +102,6 @@ function planHops(cats, target, total) {
 }
 
 function startLottery(cats, classId) {
-  if (!cats || !cats.length) return false;
   releaseTarget();
   LOT.classId = classId;
   LOT.cats = cats;
@@ -115,7 +114,6 @@ function startLottery(cats, classId) {
   LOT.phase = 'spin';
   hideLotteryCard();
   document.body.classList.add('lottery-on');
-  return true;
 }
 
 function startLotteryAgain() {
@@ -356,7 +354,6 @@ function showLotteryCard() {
 }
 
 function hideLotteryCard() {
-  if (!LOT.cardEl) return;
   LOT.cardEl.classList.remove('open');
   LOT.cardEl.hidden = true;
 }
