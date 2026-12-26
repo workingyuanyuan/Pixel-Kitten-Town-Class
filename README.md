@@ -223,7 +223,8 @@
 專案內的 `tools/` 資料夾提供了一些指令工具（需在命令列執行）：
 
 - `python tools/import_roster.py`：將純文字名單轉為 JSON 資料檔（參見 `AGENT-名單匯入.md`）。
-- `python tools/export_grades.py`：匯出 `data/export-YYYY-MM-DD.csv` 供期末結算成績。
+- `python tools/export_grades.py --class-id 班級代碼 --data-dir 資料夾`：在該資料夾匯出 `export-班級代碼-YYYY-MM-DD.csv` 供期末結算成績。檔名帶班級代碼，同一天匯出多班不會互相覆蓋。
+- `python tools/test_export_grades.py`：測試各班匯出的成績檔互不覆蓋。
 - `node tools/test-model.js`：測試分數與等級計算邏輯是否正常。
 - `node --test tools/test-map-save.js`：測試地圖的讀取、儲存與備份（Node 22 以上）。
 - `tools/spritesheet-viewer.html`：用於在瀏覽器中重新確認角色素材的格線座標（若日後更換圖片素材會用到）。

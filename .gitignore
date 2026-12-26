@@ -3,4 +3,6 @@ data/**/*.json
 data/*/
 data/.gitignore
 data/README.md
+*.csv
+tools/names.txt
 
