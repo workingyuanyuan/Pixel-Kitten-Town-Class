@@ -5,6 +5,8 @@ import sys
 import os
 import re
 import datetime
+import tempfile
+from contextlib import contextmanager
 
 sys.stdout.reconfigure(encoding='utf-8')
 sys.stderr.reconfigure(encoding='utf-8')
@@ -19,6 +21,32 @@ def get_config():
     titles = re.findall(r"'(.*?)'", re.search(r'LEVEL_TITLES:\s*\[(.*?)\]', content, re.DOTALL).group(1))
 
     return max_level, xp_per_level, titles
+
+@contextmanager
+def atomic_csv(out_path):
+    # 在同一個檔案系統寫完並關檔，才一次取代上次匯出的成績。捷徑（符號連結）要更新它指到的檔案。
+    out_path = os.path.realpath(out_path)
+    out_dir = os.path.dirname(out_path)
+    os.makedirs(out_dir, exist_ok=True)
+    # 暫存檔預設只有本人可讀：沿用舊檔的權限，新檔用系統預設。舊檔唯讀或被鎖住時在這裡就失敗。
+    try:
+        with open(out_path, 'r+b') as old:
+            mode = os.fstat(old.fileno()).st_mode & 0o777
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    tmp = tempfile.NamedTemporaryFile(
+        mode='w', encoding='utf-8-sig', newline='', dir=out_dir,
+        prefix='.export-', suffix='.tmp.csv', delete=False)
+    try:
+        with tmp:
+            yield tmp
+        os.chmod(tmp.name, mode)
+        os.replace(tmp.name, out_path)
+    except BaseException:
+        os.unlink(tmp.name)
+        raise
 
 def main():
     parser = argparse.ArgumentParser(description="匯出結算成績")
@@ -51,8 +79,7 @@ def main():
     students = data.get('students', [])
     students.sort(key=lambda x: x.get('seat', 0))
     
-    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    with open(out_path, 'w', encoding='utf-8-sig', newline='') as f:
+    with atomic_csv(out_path) as f:
         writer = csv.writer(f)
         writer.writerow(['座號', '姓名', '累積分數', '等級', '稱號', '平時成績加分'])
         
@@ -75,4 +102,7 @@ def main():
     print(f"已成功匯出成績至 {out_path}")
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except OSError as exc:
+        sys.exit(f"成績匯出失敗：{exc}")
