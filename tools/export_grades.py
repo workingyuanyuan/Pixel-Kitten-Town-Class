@@ -24,15 +24,25 @@ def get_config():
 
 @contextmanager
 def atomic_csv(out_path):
-    # 在同一個檔案系統寫完並關檔，才一次取代上次匯出的成績。
-    out_dir = os.path.dirname(os.path.abspath(out_path))
+    # 在同一個檔案系統寫完並關檔，才一次取代上次匯出的成績。捷徑（符號連結）要更新它指到的檔案。
+    out_path = os.path.realpath(out_path)
+    out_dir = os.path.dirname(out_path)
     os.makedirs(out_dir, exist_ok=True)
+    # 暫存檔預設只有本人可讀：沿用舊檔的權限，新檔用系統預設。舊檔唯讀或被鎖住時在這裡就失敗。
+    try:
+        with open(out_path, 'r+b') as old:
+            mode = os.fstat(old.fileno()).st_mode & 0o777
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
     tmp = tempfile.NamedTemporaryFile(
         mode='w', encoding='utf-8-sig', newline='', dir=out_dir,
         prefix='.export-', suffix='.tmp.csv', delete=False)
     try:
         with tmp:
             yield tmp
+        os.chmod(tmp.name, mode)
         os.replace(tmp.name, out_path)
     except BaseException:
         os.unlink(tmp.name)

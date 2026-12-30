@@ -82,6 +82,25 @@ class ExportGrades(unittest.TestCase):
             self.assertEqual(exported.read_bytes(), b'previous export')
             self.assertEqual(set(root.iterdir()), {source, exported})
 
+    @unittest.skipUnless(os.name == 'posix', '需要 POSIX 的權限與符號連結')
+    def test_reexport_keeps_permissions_and_follows_symlink(self):
+        with tempfile.TemporaryDirectory() as data_dir:
+            root = Path(data_dir)
+            (root / 'class-a.json').write_text(json.dumps({'students': [{'seat': 1, 'xp': 7}]}), encoding='utf-8')
+            cmd = [sys.executable, SCRIPT, '--class-id', 'class-a', '--data-dir', data_dir, '--out']
+            real, link = root / 'real.csv', root / 'link.csv'
+
+            subprocess.run([*cmd, str(real)], check=True, capture_output=True, preexec_fn=lambda: os.umask(0o022))
+            self.assertEqual(real.stat().st_mode & 0o777, 0o644)
+
+            real.write_text('old')
+            real.chmod(0o640)
+            link.symlink_to(real)
+            subprocess.run([*cmd, str(link)], check=True, capture_output=True)
+            self.assertTrue(link.is_symlink())
+            self.assertIn(',7,', real.read_text(encoding='utf-8-sig'))
+            self.assertEqual(real.stat().st_mode & 0o777, 0o640)
+
 
 if __name__ == '__main__':
     unittest.main()
